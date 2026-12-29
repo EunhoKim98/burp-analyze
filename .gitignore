@@ -1,0 +1,35 @@
+# Local evidence, credentials and generated assessments
+session.json
+.env
+.env.*
+!.env.example
+*.burp
+*.burp.*
+*.har
+*.sqlite*
+*.db
+*.db-wal
+*.db-shm
+*.pem
+*.key
+*.der
+*.p12
+*.pfx
+project.json
+input.burp
+burp-workspaces/
+bundle-analysis/
+reports/
+outputs/
+work/
+context/
+extraction/
+# Installed dependencies / local tools
+**/node_modules/
+vendor/
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.DS_Store
+.pytest_cache/
