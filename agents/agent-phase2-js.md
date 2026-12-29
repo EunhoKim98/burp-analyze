@@ -30,6 +30,10 @@ If code reveals another path, correlate it with actual HTTP history and consider
 
 The collector returns bounded HTML, body text, rendered anchors, form destinations, request/failure records, and truncation flags. Page JS may run in the sandbox. Caller-supplied JS, clicks, and form submission are not exposed. Static AST parsing remains a separate Acorn/Babel path. Obscura observations do not establish Chromium/victim-context exploit behavior.
 
+Inspect `dialog_events_verified` and `page_error_events_verified`. A fixed local self-test determines whether these event channels were observed; an unsupported channel cannot provide negative execution evidence. Only bounded message fingerprints are returned.
+
+For a missing same-origin JavaScript dependency, review the stored successful HTML and its exact `script_src`, then add a reasoned exact GET rule. A plan with `resource_parent_run_id` and `changes.url` can derive that resource from the verified document evidence and matching captured credential context. Arbitrary references, external hosts, header/body/auth changes and non-script paths are rejected. This does not expand resource or project budgets.
+
 ## Crawl up to depth 3
 
 1. Select a valid captured GET seed and one credential context. Create its normal saved plan and necessary reviewed resource plans. A GET method alone does not prove read-only behavior.

@@ -220,6 +220,95 @@ class RuntimeCase(unittest.TestCase):
                 evidence.ingest(engine.store,source)
         finally:engine.close()
 
+    def test_independent_native_request_recovers_fresh_credentials_without_response_pairing(self):
+        import struct
+        request = raw_request(path="/api/session", cookie="SESSION=fresh-independent-fixture")
+        source = self.root / "independent.burp"
+        source.write_bytes(bytes([0x66, 0x85, 0x82, 0x80]) + b"padding" * 4
+                           + struct.pack(">II", len(request) + 8, len(request)) + request)
+        cfg = dict(self.engine.store.config, native_origins={"app.invalid": "https://app.invalid"})
+        (self.root / "project/project.json").write_text(json.dumps(cfg))
+        parser_class = evidence.legacy_module().BurpBinaryV2Parser
+        with patch.object(parser_class, "_SCAN_CHUNK_SIZE", 32):
+            result = self.engine.call("evidence_ingest", {"source": str(source), "native_request_only": True})
+        self.assertEqual(result["extraction_mode"], "request_only")
+        self.assertEqual(result["parser_coverage"]["recovered_requests"], 1)
+        row = self.engine.store.db.execute("SELECT * FROM traffic WHERE source=?", (result["source_ref"],)).fetchone()
+        self.assertEqual(row["status"], 0)
+        self.assertEqual(row["request"], request)
+        self.assertEqual(row["response"], b"")
+        metadata = json.loads(row["metadata"])
+        self.assertFalse(metadata["transaction_pairing_verified"])
+        self.assertFalse(metadata["response_present"])
+        self.assertNotIn("response_offset", metadata)
+        native_h = self.hypothesis(eid=row["id"], family="auth")
+        with self.assertRaisesRegex(PolicyError, "pairing is unverified"):
+            self.plan(native_h, eid=row["id"], role="baseline")
+        h = self.engine.call("hypothesis_create", {"hypothesis": {
+            "family": "auth", "title": "Fresh captured context for an existing verified read",
+            "evidence_ids": [self.eid], "credential_evidence_id": row["id"],
+            "prerequisites": ["Fresh same-origin context"], "expected_observation": "Working read",
+            "counterexample": "Session rejected", "stop_conditions": ["Authentication failure"]}})
+        plan = self.engine.call("plan_create", {"plan": {
+            "hypothesis_id": h["id"], "evidence_id": self.eid, "effect": "read_only", "role": "baseline",
+            "purpose": "Existing verified endpoint with captured fresh credentials", "expected_observation": "OK", "stop_condition": "Failure"}})
+        with patch("burp_runtime.transport.request", return_value=response()) as network:
+            run = self.engine.call("plan_execute", {"plan_id": plan["id"]})
+        self.assertEqual(run["response"]["status"], 200)
+        self.assertEqual(network.call_args.args[1], "https://app.invalid/api/read")
+        self.assertEqual(network.call_args.args[2]["cookie"], "SESSION=fresh-independent-fixture")
+        self.assertEqual(self.engine.status()["attempts"], 1)
+        self.engine.call("evidence_ingest", {"source": str(source), "native_request_only": True})
+        self.assertEqual(self.engine.store.db.execute("SELECT count(*) FROM traffic WHERE source=?", (result["source_ref"],)).fetchone()[0], 1)
+
+    def test_request_only_import_rejects_wrong_format_and_nonboolean_mode(self):
+        for args in [{"source": str(self.source), "native_request_only": True},
+                     {"source": str(self.source), "native_request_only": "true"}]:
+            with self.subTest(args=args), self.assertRaises(PolicyError):
+                self.engine.call("evidence_ingest", args)
+
+    def test_script_resource_plan_requires_actual_parent_reference_and_reviewed_rule(self):
+        parent = self.plan(self.hypothesis(family="xss"), role="baseline")
+        with patch("burp_runtime.transport.request", return_value=response(
+                b'<html><script src="/api/current.js?v=1"></script></html>', headers=[("Content-Type", "text/html")])):
+            run = self.engine.execute(parent["id"])
+        h = self.hypothesis(family="xss")
+        data = {"hypothesis_id": h["id"], "evidence_id": self.eid, "effect": "read_only", "role": "baseline",
+                "purpose": "Read reviewed document script", "expected_observation": "JavaScript", "stop_condition": "Error",
+                "resource_parent_run_id": run["id"], "changes": {"url": "https://app.invalid/api/current.js?v=1"}}
+        with self.assertRaisesRegex(PolicyError, "read-only rule"):
+            self.engine.plan(data)
+        cfg = dict(self.engine.store.config, scope=["https://app.invalid"])
+        cfg["read_rules"] = cfg["read_rules"] + [{"method": "GET", "url": "https://app.invalid/api/current.js", "reason": "Reviewed static script reference"}]
+        (self.root / "project/project.json").write_text(json.dumps(cfg))
+        plan = self.engine.call("plan_create", {"plan": data})
+        self.assertEqual(plan["resource_parent_run_id"], run["id"])
+        self.assertIn("not_original_captured", plan["request_basis"])
+        with patch("burp_runtime.transport.request", return_value=response(b"/* current script */")) as network:
+            self.engine.call("plan_execute", {"plan_id": plan["id"]})
+        self.assertEqual(network.call_args.args[1], "https://app.invalid/api/current.js?v=1")
+        for changes in [{"url": "https://app.invalid/api/current.js?v=2"},
+                        {"url": "https://outside.invalid/current.js"},
+                        {"url": "https://app.invalid/api/current.js?v=1", "headers": {"X-Extra": "1"}},
+                        {"url": "https://app.invalid/api/current.js?v=1", "auth": "anonymous"}]:
+            with self.subTest(changes=changes), self.assertRaises(PolicyError):
+                self.engine.call("plan_create", {"plan": dict(data, changes=changes)})
+
+    def test_script_resource_rejects_unsuccessful_nonhtml_and_truncated_parent(self):
+        parent = self.plan(self.hypothesis(family="xss"), role="baseline")
+        with patch("burp_runtime.transport.request", return_value=response(b'<script src="/api/current.js"></script>', headers=[("Content-Type", "text/html")])):
+            result = self.engine.execute(parent["id"])
+        run = self.engine.store.get("run", result["id"])
+        h = self.hypothesis(family="xss")
+        data = {"hypothesis_id": h["id"], "evidence_id": self.eid, "effect": "read_only", "role": "baseline",
+                "purpose": "Fixture script", "expected_observation": "JS", "stop_condition": "Error",
+                "resource_parent_run_id": run["id"], "changes": {"url": "https://app.invalid/api/current.js"}}
+        for altered in [dict(run["response"], status=403), dict(run["response"], truncated=True),
+                        dict(run["response"], headers=[("Content-Type", "application/json")])]:
+            self.engine.store.put("run", run["id"], dict(run, response=altered))
+            with self.subTest(response=altered), self.assertRaises(PolicyError):
+                self.engine.plan(data)
+
     def test_sqlite_source_is_read_only_with_quoted_schema(self):
         path = self.root / "capture.sqlite"
         db = sqlite3.connect(path)
@@ -607,7 +696,7 @@ class RuntimeCase(unittest.TestCase):
     def test_actual_obscura_brokered_render_without_target_network(self):
         h = self.hypothesis(family="xss")
         plan = self.plan(h, role="baseline")
-        html = b'<html><head><title>Fixture</title></head><body><div id="v">before</div><form><input name="q"></form><script>document.getElementById("v").textContent="after";fetch("https://outside.invalid/blocked").catch(()=>{});</script></body></html>'
+        html = b'<html><head><title>Fixture</title></head><body><div id="v">before</div><form><input name="q"></form><script>document.getElementById("v").textContent="after";alert("owned-broker-fixture-marker");fetch("https://outside.invalid/blocked").catch(()=>{});</script></body></html>'
         with patch("burp_runtime.transport.request", return_value=response(html, headers=[("Content-Type", "text/html")])) as network:
             result = render(self.engine, [plan["id"]], settle_ms=100)
         self.assertEqual(result["result"]["title"], "Fixture")
@@ -617,6 +706,13 @@ class RuntimeCase(unittest.TestCase):
         self.assertEqual(result["result"]["forms"], [{"url": plan["url"], "method": "GET"}])
         self.assertEqual(result["new_run_ids"], result["run_ids"])
         self.assertEqual(result["reused_run_ids"], [])
+        self.assertIsInstance(result["result"]["dialog_events_verified"], bool)
+        if result["result"]["dialog_events_verified"]:
+            self.assertEqual(result["result"]["dialogs"][0]["message_sha256"], digest(b"owned-broker-fixture-marker"))
+            self.assertFalse(result["result"]["dialogs"][0]["message_truncated"])
+        else:
+            self.assertIn("not evidence of non-execution", result["result"]["event_limitation"])
+        self.assertNotIn("owned-broker-fixture-marker", json.dumps(result["result"]["dialogs"]))
 
     @unittest.skipUnless(sys.platform == "darwin" and binary_path(), "Installed Obscura/macOS required")
     def test_obscura_brokers_script_resource_and_reuses_saved_results(self):

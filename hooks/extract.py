@@ -291,6 +291,7 @@ class BurpBinaryV2Parser(BurpParser):
     """
 
     _HTTP_RESP_RE = re.compile(rb"HTTP/(?:1\.[01]|2(?:\.0)?) \d{3}")
+    _REQUEST_START_RE = re.compile(rb"(?:GET|POST|PUT|DELETE|PATCH|HEAD|OPTIONS) ")
     _REQUEST_LINE_RE = re.compile(rb"(?:GET|POST|PUT|DELETE|PATCH|HEAD|OPTIONS) [^\r\n ]+ HTTP/(?:1\.[01]|2(?:\.0)?)")
     _MAX_MSG_SIZE = 10 * 1024 * 1024
     _SCAN_CHUNK_SIZE = 4 * 1024 * 1024
@@ -302,18 +303,78 @@ class BurpBinaryV2Parser(BurpParser):
         self.last_record_metadata = {}
 
     def _response_offsets(self):
+        yield from self._signature_offsets(self._HTTP_RESP_RE)
+
+    def _signature_offsets(self, pattern):
         tail, position, last = b"", 0, -1
         with self.path.open("rb") as source:
             while chunk := source.read(self._SCAN_CHUNK_SIZE):
                 data = tail + chunk
                 base = position - len(tail)
-                for match in self._HTTP_RESP_RE.finditer(data):
+                for match in pattern.finditer(data):
                     offset = base + match.start()
                     if offset > last:
                         last = offset
                         yield offset
                 position += len(chunk)
                 tail = data[-32:]
+
+    def iter_requests(self) -> Iterator[Tuple[str, Optional[bytes], Optional[bytes]]]:
+        """Recover independent request messages; never infer an associated response."""
+        from urllib.parse import urlsplit as _split
+        size = self.path.stat().st_size
+        self.coverage = {"request_signatures": 0, "recovered_requests": 0,
+                         "parser_revision": self.revision, "extraction_mode": "request_only",
+                         "coverage_verified": False, "transaction_pairing_verified": False,
+                         "max_request_bytes": 65536}
+        with self.path.open("rb") as source:
+            for position in self._signature_offsets(self._REQUEST_START_RE):
+                self.coverage["request_signatures"] += 1
+                if position < 8:
+                    continue
+                source.seek(position - 8)
+                total, length = struct.unpack(">II", source.read(8))
+                if total != length + 8 or not 18 <= length <= 65536 or position + length > size:
+                    continue
+                request = source.read(length)
+                line = request.split(b"\r\n", 1)[0]
+                if not self._REQUEST_LINE_RE.fullmatch(line) or b"\r\n\r\n" not in request:
+                    continue
+                _, target, protocol = line.split(b" ", 2)
+                host = b""
+                for header in request.split(b"\r\n\r\n", 1)[0].split(b"\r\n")[1:]:
+                    if header.lower().startswith(b"host:"):
+                        host = header[5:].strip(); break
+                    if header.lower().startswith(b":authority:"):
+                        host = header[11:].strip()
+                target_text = target.decode("utf-8", errors="replace")
+                explicit = target_text.startswith(("http://", "https://"))
+                if explicit:
+                    url = target_text
+                elif host and target_text.startswith("/"):
+                    authority = host.decode("ascii", errors="replace")
+                    url = ("https" if authority.endswith(":443") else "http") + "://" + authority + target_text
+                else:
+                    continue
+                try:
+                    parsed = _split(url)
+                    if not parsed.hostname or parsed.username is not None or parsed.password is not None:
+                        continue
+                    if explicit and host and _split("http://" + host.decode("ascii")).hostname != parsed.hostname:
+                        continue
+                except (ValueError, UnicodeError):
+                    continue
+                self.last_record_metadata = {
+                    "parser_revision": self.revision, "request_offset": position,
+                    "request_protocol": protocol.decode("ascii"), "extraction_mode": "request_only",
+                    "captured_authority": host.decode("ascii", errors="replace") if host else parsed.netloc,
+                    "transport_scheme_verified": explicit,
+                    "scheme_source": "absolute_request_target" if explicit else "unverified_compatibility_representation",
+                    "transaction_pairing_verified": False, "response_present": False,
+                    "pairing_basis": "independent_request_no_response_association",
+                }
+                self.coverage["recovered_requests"] += 1
+                yield url, request, None
 
     def iter_traffic(self) -> Iterator[Tuple[str, Optional[bytes], Optional[bytes]]]:
         from urllib.parse import urlsplit as _split

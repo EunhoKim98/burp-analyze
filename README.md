@@ -147,6 +147,8 @@ Use a stable, closed copy of the input. Native recovery reports paired and unpai
 
 Physical adjacency in a native file can connect messages from different transactions. A `native_origins` setting verifies only the intended transport scheme, not request/response pairing. Native recovery therefore cannot authorize active plans or cached browser rendering. Its bundle output is marked incomplete, and recovered records are excluded from observed endpoint matches. Import Burp's authoritative XML export before attributing response/code behavior to an endpoint or running active validation.
 
+When a freshly issued session is absent from adjacency recovery, `evidence_ingest` accepts `native_request_only:true`. It scans bounded independent request frames (up to 64 KiB), preserves offsets and raw request bytes, and imports no response. Such records have status 0 and unverified pairing. They may supply captured credentials through an explicit `credential_evidence_id` at the same origin as an already verified endpoint; they cannot authorize active plans for their own endpoint. Neither physical order nor unpaired response dates establish freshness, account identity or ownership.
+
 All imported in-scope variants retain original request/response bytes. Text views are bounded, lossy, and best-effort redacted. The HTTP text index is limited to 2 MiB per request/response; original bytes remain separate. The parser does not currently expose capture timestamps, so physical record order must not be treated as chronology.
 
 ## Investigating JavaScript and bundles
@@ -265,6 +267,10 @@ The installer downloads checksum-pinned Obscura 0.3.0 and installs playwright-co
 `browser_render` accepts saved document/resource plan IDs, with the entry document first. The browser's outbound sockets are blocked by the macOS sandbox. A Python broker fulfills planned requests through the fixed proxy and reuses saved results when available. Unplanned requests are blocked.
 
 Current scope, read rules and credential health are checked for cached plans too. Output separates `new_run_ids` from `reused_run_ids`; a cached render is evidence replay rather than a fresh session or reachability check. Forms, including forms with a default action, are collected without submission.
+
+A reviewed missing script can use a saved resource plan with `resource_parent_run_id` and `changes.url`. The runtime requires an exact JavaScript `script_src` in that successful, complete HTML response, matching document evidence and captured credential context, an empty-body GET URL change, and an exact read rule. The plan retains parent provenance and existing budgets; it does not fabricate a captured transaction or widen scope.
+
+Dialog/error observation is tested by a fixed local page. Inspect `dialog_events_verified` and `page_error_events_verified`: absent events cannot refute execution when the corresponding capability is false. Returned events contain bounded message fingerprints rather than raw dialog/error text. These channels do not establish victim-context exploitation.
 
 This adapter collects rendering evidence. Page scripts can run inside the sandbox, but the interface does not expose arbitrary JS evaluation, clicks, or form submission. Rendering compatibility and blocked resources can limit observations. The browser adapter requires macOS; HTTP and static analysis operate separately.
 

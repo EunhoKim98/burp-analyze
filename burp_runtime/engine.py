@@ -206,6 +206,33 @@ class Engine:
         if origin(url) != origin(row["url"]):
             raise PolicyError("Credentials and captured requests cannot move to another origin")
         discovery = None
+        resource_parent = None
+        if data.get("resource_parent_run_id"):
+            if data.get("discovery_id"):
+                raise PolicyError("Use either a navigation discovery or a script-resource parent")
+            if row["method"] != "GET" or body or set(changes) - {"url"}:
+                raise PolicyError("Derived script resources permit only an empty-body GET URL change")
+            if not re.search(r"\.(?:m?js|cjs)$", urlsplit(url).path, re.I):
+                raise PolicyError("Derived script resources require a JavaScript file path")
+            resource_parent = self.store.get("run", data["resource_parent_run_id"])
+            parent_plan = self.store.get("plan", resource_parent["plan_id"])
+            response = resource_parent.get("response", {})
+            if (parent_plan["evidence_id"] != row["id"]
+                    or resource_parent.get("credential_ref", resource_parent["identity_ref"]) != h.get("credential_ref", h["identity_ref"])):
+                raise PolicyError("Script resource must retain its document evidence and captured credential context")
+            if (not response or response.get("truncated") or not 200 <= response["status"] < 300
+                    or classify(response["status"], base64.b64decode(response["body_base64"]), response["headers"]) in INVALID_BASELINE_STATES):
+                raise PolicyError("Script resource parent must be a successful, complete document response")
+            raw = ("HTTP/1.1 200 Stored\r\n" + "".join(k + ": " + v + "\r\n" for k, v in response["headers"]) + "\r\n").encode("latin-1") + base64.b64decode(response["body_base64"])
+            document = evidence.parse_http(raw, max_body=self.store.config["limits"]["max_response_bytes"])
+            if (document["body_truncated"] or document["headers"].get("content-type", "").split(";", 1)[0].strip().lower()
+                    not in {"text/html", "application/xhtml+xml"}):
+                raise PolicyError("Script resource parent must contain bounded HTML")
+            scripts = bundles.Scripts(); scripts.feed(document["body"])
+            base = bundles._url(scripts.base_href, parent_plan["url"]) if scripts.base_href else parent_plan["url"]
+            references = {bundles._url(ref["value"], base) for ref in scripts.refs} if base else set()
+            if url not in references:
+                raise PolicyError("Script resource URL must exactly match a script_src reference in the stored document")
         if data.get("discovery_id"):
             discovery = self.store.get("discovery", data["discovery_id"])
             url = canonical_url(changes.get("url", discovery["url"]))
@@ -217,7 +244,7 @@ class Engine:
                 raise PolicyError("Derived navigation permits only a GET URL change from an empty-body parent; no header/body/auth changes")
             from .crawl import navigation_allowed
             navigation_allowed(self.store.config, url, row["url"])
-        if urlsplit(url).path != urlsplit(row["url"]).path and not discovery:
+        if urlsplit(url).path != urlsplit(row["url"]).path and not discovery and not resource_parent:
             raise PolicyError("Use evidence captured at the destination endpoint or a rendered-anchor discovery for navigation")
         excluded = {"host", "content-length", "transfer-encoding", "connection", "accept-encoding", "proxy-connection", "upgrade", "trailer", "te"}
         headers = {k: v for k, v in parsed["headers"].items() if k not in excluded}
@@ -239,7 +266,7 @@ class Engine:
         if not isinstance(body, str):
             raise PolicyError("Body must be UTF-8 text")
         check_request(self.store.config, row["method"], url, headers, body)
-        if data["role"] == "baseline" and changes and not discovery:
+        if data["role"] == "baseline" and changes and not discovery and not resource_parent:
             raise PolicyError("Baseline must reproduce captured application request without mutations")
         obj = {k: data[k] for k in ["hypothesis_id", "evidence_id", "purpose", "expected_observation", "stop_condition", "effect", "role"]}
         obj.update(id="p-" + uuid.uuid4().hex[:12], method=row["method"], url=url, headers=headers, body=body,
@@ -250,6 +277,10 @@ class Engine:
         if discovery:
             obj.update(discovery_id=discovery["id"], parent_browser_id=discovery["parent_browser_id"],
                        request_basis="derived_GET_navigation_not_original_captured_request")
+        if resource_parent:
+            obj.update(resource_parent_run_id=resource_parent["id"],
+                       resource_parent_body_sha256=digest(base64.b64decode(resource_parent["response"]["body_base64"])),
+                       request_basis="derived_GET_script_resource_not_original_captured_request")
         self.store.put("plan", obj["id"], obj)
         h["status"] = "ready"
         self.store.put("hypothesis", h["id"], h)

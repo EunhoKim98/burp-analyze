@@ -101,7 +101,9 @@ def legacy_module():
     return sys.modules[name]
 
 
-def ingest(store, source):
+def ingest(store, source, native_request_only=False):
+    if not isinstance(native_request_only, bool):
+        raise PolicyError("native_request_only must be a boolean")
     source = Path(source).resolve(strict=True)
     before = source.stat()
     sha = hashlib.sha256()
@@ -109,8 +111,10 @@ def ingest(store, source):
         for chunk in iter(lambda: f.read(1024 * 1024), b""):
             sha.update(chunk)
     source_ref = sha.hexdigest()
-    parser = legacy_module().ParserFactory.create(str(source))
     fmt = legacy_module().ParserFactory.detect_format(str(source))
+    if native_request_only and fmt != "burp_binary_v2":
+        raise PolicyError("native_request_only is only available for native Burp files")
+    parser = legacy_module().ParserFactory.create(str(source))
     count = skipped = 0
     try:
         with store.transaction():
@@ -122,7 +126,8 @@ def ingest(store, source):
             except PolicyError:
                 salt = secrets.token_hex(32)
                 store.put("private", "identity_salt", {"value": salt})
-            for ordinal, (url, request, response) in enumerate(parser.iter_traffic()):
+            iterator = parser.iter_requests() if native_request_only else parser.iter_traffic()
+            for ordinal, (url, request, response) in enumerate(iterator):
                 native_metadata = dict(getattr(parser, "last_record_metadata", {}))
                 if fmt == "burp_binary_v2" and native_metadata:
                     authority = native_metadata["captured_authority"]
@@ -147,7 +152,8 @@ def ingest(store, source):
                 status = int(status_parts[1]) if len(status_parts) > 1 and status_parts[1].isdigit() else 0
                 auth = rq["headers"].get("authorization", "") + "\n" + rq["headers"].get("cookie", "")
                 identity = "anonymous" if not auth.strip() else hmac.new(salt.encode(), auth.encode(), hashlib.sha256).hexdigest()[:24]
-                source_position = f"offset:{native_metadata['response_offset']}:{native_metadata['request_offset']}" if native_metadata else str(ordinal)
+                source_position = (f"request-offset:{native_metadata['request_offset']}" if native_request_only else
+                                   f"offset:{native_metadata['response_offset']}:{native_metadata['request_offset']}" if native_metadata else str(ordinal))
                 ident = digest(f"{source_ref}:{source_position}".encode())[:24]
                 meta = {"format": fmt, "request_sha256": digest(req), "response_sha256": digest(resp),
                         "request_bytes": len(req), "response_bytes": len(resp),
@@ -175,9 +181,11 @@ def ingest(store, source):
         if hasattr(parser, "close"):
             parser.close()
     return {"source_ref": source_ref, "records_seen_in_scope": count, "skipped": skipped,
+            "extraction_mode": "request_only" if native_request_only else "request_response",
             "total_records": store.db.execute("SELECT count(*) FROM traffic").fetchone()[0],
             "parser_coverage": getattr(parser, "coverage", None),
-            "warning": "Native recovery is partial and request/response pairing is unverified; adjacent messages can belong to different transactions. Active validation requires an authoritative Burp XML export." if fmt == "burp_binary_v2" else None}
+            "warning": ("Independent requests only; no response or transaction association. Use captured credentials only for explicit same-origin binding to an existing verified endpoint. These records cannot authorize active plans."
+                        if native_request_only else "Native recovery is partial and request/response pairing is unverified; adjacent messages can belong to different transactions. Active validation requires an authoritative Burp XML export." if fmt == "burp_binary_v2" else None)}
 
 
 def search(store, query="", limit=30, offset=0):
@@ -189,7 +197,7 @@ def search(store, query="", limit=30, offset=0):
     rows = store.db.execute("SELECT id,url,method,status,identity_ref,metadata FROM traffic WHERE instr(lower(search_text),?)>0 ORDER BY source,ordinal LIMIT ? OFFSET ?", params).fetchall()
     return {"items": [{**{k: r[k] for k in ("id", "method", "status", "identity_ref")},
                        "url": public_url(r["url"]), "metadata": {k:v for k,v in json.loads(r["metadata"]).items()
-                           if k in {"format", "request_bytes", "response_bytes", "response_view_truncated", "transport_scheme_verified", "transaction_pairing_verified", "pairing_basis"}}} for r in rows[:limit]],
+                           if k in {"format", "request_bytes", "response_bytes", "response_view_truncated", "transport_scheme_verified", "transaction_pairing_verified", "pairing_basis", "extraction_mode", "response_present"}}} for r in rows[:limit]],
             "next_offset": offset + limit if len(rows) > limit else None}
 
 

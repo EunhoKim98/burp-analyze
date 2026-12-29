@@ -2,6 +2,7 @@
 // No page.evaluate tool, arbitrary script argument, click or submit interface.
 import {chromium} from 'playwright-core';
 import readline from 'node:readline';
+import {createHash} from 'node:crypto';
 
 const lines = readline.createInterface({input: process.stdin});
 const waiting = new Map();
@@ -33,6 +34,22 @@ try {
   const page = await context.newPage();
   const requests = [];
   const failedRequests = [];
+  const dialogs = [];
+  const pageErrors = [];
+  let eventsTruncated = false;
+  const fingerprint = value => ({
+    message_sha256:createHash('sha256').update(value.slice(0,4096),'utf8').digest('hex'),
+    message_utf16_length:value.length,message_truncated:value.length > 4096
+  });
+  page.on('dialog', async dialog => {
+    if (dialogs.length < 100) dialogs.push({type:dialog.type(),...fingerprint(dialog.message())});
+    else eventsTruncated = true;
+    await dialog.dismiss();
+  });
+  page.on('pageerror', error => {
+    if (pageErrors.length < 100) pageErrors.push(fingerprint(String(error.message)));
+    else eventsTruncated = true;
+  });
   page.on('requestfailed', request => failedRequests.push({url:request.url(),failure:request.failure()?.errorText || 'failed'}));
   let compatibility = false;
   await page.route('**/*', async route => {
@@ -40,7 +57,7 @@ try {
     const url = request.url();
     if (url.startsWith('https://burp-adapter-selftest.invalid/')) {
       compatibility = true;
-      await route.fulfill({status:200,contentType:'text/html',body:'<title>broker-selftest</title><p>ok</p>'});
+      await route.fulfill({status:200,contentType:'text/html',body:'<title>broker-selftest</title><p>ok</p><script>alert("BURP_ADAPTER_DIALOG_PROBE");throw new Error("BURP_ADAPTER_ERROR_PROBE");</script>'});
       return;
     }
     const answer = await broker(request);
@@ -55,6 +72,9 @@ try {
   // A small no-network route compatibility check before a target navigation.
   await page.goto('https://burp-adapter-selftest.invalid/', {waitUntil:'load',timeout:5000});
   if (!compatibility || await page.title() !== 'broker-selftest') throw new Error('Fetch fulfillment compatibility check failed');
+  const dialogEventsVerified = dialogs.some(d => d.message_sha256 === fingerprint('BURP_ADAPTER_DIALOG_PROBE').message_sha256);
+  const pageErrorEventsVerified = pageErrors.some(e => e.message_sha256 === fingerprint('BURP_ADAPTER_ERROR_PROBE').message_sha256);
+  dialogs.length = 0; pageErrors.length = 0; eventsTruncated = false;
   await page.goto(config.url, {waitUntil:'load',timeout:config.timeout_ms});
   await page.waitForTimeout(Math.min(config.settle_ms,2000));
   const links = await page.locator('a[href], area[href]').evaluateAll(nodes => nodes.slice(0,500).map(n => ({url:n.href,text:(n.textContent || '').trim().slice(0,160)})));
@@ -70,7 +90,11 @@ try {
     url:page.url(),title:await page.title(),
     html:fullHtml.slice(0,200000),
     text:fullText.slice(0,20000),
-    requests, failed_requests:failedRequests, network_mode:'brokered_saved_plans_only',
+    requests, failed_requests:failedRequests, dialogs, page_errors:pageErrors, events_truncated:eventsTruncated,
+    dialog_events_verified:dialogEventsVerified,page_error_events_verified:pageErrorEventsVerified,
+    event_privacy:'Dialog/error message text is not returned. Hashes cover at most the first 4096 UTF-16 code units.',
+    event_limitation:'Missing events are not evidence of non-execution, especially when the corresponding self-test capability is false.',
+    network_mode:'brokered_saved_plans_only',
     limitation:'Unplanned requests are aborted. Rendering in this engine is not Chromium reproduction.'
   };
   await context.close();

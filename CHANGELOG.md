@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Recover native request messages independently with `evidence_ingest(native_request_only=true)` for explicit fresh-session binding. Preserve request offsets and bytes without inventing a response, transaction pair or timestamp; recovered requests remain ineligible as active endpoint evidence.
+- Permit reviewed same-origin JavaScript resource plans from exact `script_src` references in successful stored HTML. Keep document/credential provenance, URL-only GET derivation, normal read rules and cumulative budgets.
+- Probe browser dialog/error event support using a fixed local self-test. Record bounded event fingerprints without raw dialog/error messages, and expose unsupported event observation rather than treating missing events as proof of non-execution.
 - Block active execution and cached rendering from native recovery when transaction pairing is unverified. Physical message adjacency does not establish a request/response relationship; an origin override only establishes the scheme. Mark native bundle attribution as incomplete and exclude these records from observed endpoint matches.
 - Recognize redirects to `SessionExpired`/`SessionTimeout` as expired sessions, including empty-body HTTP 302 responses, and stop further use of that captured credential.
 - Recheck current scope, read rules and credential health before cached Obscura rendering; reject stale unexecuted plans before starting the browser.

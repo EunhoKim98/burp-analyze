@@ -47,6 +47,8 @@ HTTP 200 + `SessionExpired` is not a working baseline. File ordinals are not tim
 
 A redirect to a `SessionExpired`/`SessionTimeout` path also invalidates the captured session. Native message adjacency is unverified transaction pairing; a scheme override does not validate that association. Require authoritative Burp XML before active execution or cached rendering from recovered native evidence. Native source locations and apparent HTTP/JS relationships remain unverified leads.
 
+Independent native request recovery may supply captured SESSION/Authorization material for explicit same-origin binding to an already verified endpoint. It never supplies a verified response or authorizes its own endpoint. Preserve expired-session records and cumulative budgets.
+
 True diagnostic observations and security impact are separate. Exception names and ordinary dates alone do not count as confirmed vulnerabilities. Record demonstrated impact, negative controls, and linked evidence separately.
 
 ## Bundles and source maps
@@ -60,5 +62,9 @@ Mark parser budgets, size/time limits, and unsupported syntax/encoding as covera
 A crawl has a seed at depth 0 and a maximum navigation depth of 3. Stay at the seed origin and within explicit scope. Retain the same captured identity, fixed proxy, TLS checks, request budgets, page/time bounds, and stopping rules. Subresources consume request budgets even though they do not increase navigation depth.
 
 Only supplied saved GET navigation plans are followed. Pending rendered anchors require review of read-only behavior and an exact project read rule before a derived plan is created. A discovery link is not proof of server existence, authorization, or a harmless effect. The runtime labels derived navigation separately from original captured requests and keeps the parent evidence/credential lineage and hypothesis-group budget.
+
+Exact JavaScript `script_src` references in a successful stored HTML response may similarly support reviewed, saved GET resource plans through `resource_parent_run_id`. Keep the verified document evidence and captured credential context; no header/body/auth changes or cross-origin derivation. The read rule remains required. Resource reads consume existing budgets and do not increase navigation depth.
+
+Use browser event capability flags when assessing observations. Missing dialogs/errors are inconclusive when their self-test capability is false. Event fingerprints do not expose raw messages and must not be interpreted as a general execution or vulnerability detector.
 
 Do not submit forms, click controls, log in/out, execute unknown JS-generated requests, or follow potentially state-changing/out-of-scope links. These are discovered leads or blocked paths, not permission to send a request. Reaching the depth ceiling does not imply complete crawl coverage. Preserve pending frontiers, blocked requests, truncation flags, and stop reasons in the report.

@@ -48,6 +48,8 @@ Pass JSON arguments through files. Do not put passwords/cookies on the command l
 
 Native recovery does not verify transaction pairing: adjacent response/request messages can belong to different transactions. `native_origins` establishes only the intended scheme. Retain native output as unverified recovery data; do not attribute a response, Date header, or JS body to that request as an established fact. Active execution and cached rendering require authoritative Burp XML evidence. Bundle analysis marks this gap and excludes unverified native records from observed endpoint matches.
 
+If a newly issued session is missing from adjacency recovery, use `evidence_ingest(source=..., native_request_only=true)` on a stable native copy. It recovers independent request frames up to 64 KiB with no response association. Status 0 and an empty response mean no response was imported. Compare captured SESSION/Authorization material with previous captures and corroborate the user's new-session context; neither physical offsets nor an unrelated response Date establish freshness. Select an unambiguous same-origin application request and bind it through `credential_evidence_id` to an existing verified read endpoint. Do not use request-only records as active endpoint evidence, delete expired health records, or reset budgets.
+
 ## 2. Inspect evidence and relationships
 
 Use the same MCP tools or `runtime.py call` implementations.
@@ -91,6 +93,10 @@ Use `browser_render(plan_ids=[document_plan, resource_plan, ...])` when rendered
 The macOS sandbox denies browser outbound sockets. The Node/Playwright CDP collector asks a Python broker for each HTTP request. The broker matches the exact saved URL/method/body, then reuses a saved response or executes the plan through the fixed proxy. Unplanned requests are blocked and retained as leads. This DOM/JS collector does not establish Chromium behavior or victim-context exploitation. Sandbox/compatibility failures do not permit an unsandboxed fallback.
 
 Cached plans still need current scope/read-rule permission and non-expired credentials. `new_run_ids` and `reused_run_ids` distinguish actual requests from replayed evidence. A cached render does not establish current live session validity.
+
+For a missing same-origin script, review its read-only function and add an exact read rule. `plan_create` can use the verified document's evidence, `resource_parent_run_id`, and `changes.url`. The runtime checks that the successful complete HTML response contains that exact `script_src` JavaScript URL, with the same captured credential context. Only an empty-body GET URL change is allowed; the request is labeled derived and remains within its hypothesis/project budgets. A reference alone never authorizes a request.
+
+Browser output includes `dialog_events_verified` and `page_error_events_verified` from a fixed local self-test. Dialog/error messages are represented by bounded fingerprints. If event support is false, missing events cannot refute script execution. Even observed events in Obscura do not establish Chromium or victim-context reproduction.
 
 ### Rendered crawl: maximum depth 3
 
