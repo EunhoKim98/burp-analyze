@@ -4,7 +4,7 @@
 
 A local skill and execution runtime for **Codex and Claude Code**. The agent reasons over captured evidence, follows related APIs and code paths, looks for counterexamples, and plans bounded validation. No separate model API key is required.
 
-**Version 2.5** · Python 3.12+ · Node.js/npm · Fixed target proxy: **`127.0.0.1:8888`**
+[**Version 2.5.0**](https://github.com/EunhoKim98/burp-analyze/releases/tag/v2.5.0) · [Changelog](CHANGELOG.md) · Python 3.12+ · Node.js/npm · Fixed target proxy: **`127.0.0.1:8888`**
 
 ## How it works
 
