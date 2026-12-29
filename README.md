@@ -4,7 +4,7 @@
 
 A local skill and execution runtime for **Codex and Claude Code**. The agent reasons over captured evidence, follows related APIs and code paths, looks for counterexamples, and plans bounded validation. No separate model API key is required.
 
-**Version 2.3** · Python 3.12+ · Node.js/npm · Fixed target proxy: **`127.0.0.1:8888`**
+**Version 2.4** · Python 3.12+ · Node.js/npm · Fixed target proxy: **`127.0.0.1:8888`**
 
 ## How it works
 
@@ -51,6 +51,8 @@ flowchart TB
         API --> INGEST --> DB
         DB --> JS --> INDEX
         API --> RULES
+        API <--> KB[("SQLite knowledge catalog<br/>CVE, products, PoC URLs and reviews")]
+        FEED["Explicit public metadata sync"] --> KB
         DB --> REPORT
     end
 
@@ -70,7 +72,7 @@ flowchart TB
 | Investigation state | Record hypotheses, observations, plans, runs, reviews, and chain links | `burp_runtime/engine.py` |
 | Execution | Apply scope, effect restrictions, budgets, proxy routing, and TLS verification | `policy.py`, `transport.py` |
 | Optional rendering | Collect page/DOM evidence through sandboxed Obscura and a saved-plan broker | `browser/`, `burp_runtime/browser.py` |
-| Reference knowledge | Provide prerequisites, proof conditions, refutations, and source references | `knowledge/` |
+| Reference knowledge | SQLite CVE/PoC catalog, FTS retrieval, provenance, review and metadata synchronization | `knowledge/`, `burp_runtime/knowledge*.py` |
 
 ## Quick start
 
@@ -291,7 +293,7 @@ Re-run with additional reviewed plans to expand the frontier. Cached responses c
 
 ## CLI and MCP reference
 
-Both interfaces use the same engine, project state, and execution checks. The runtime exposes **25 tools**.
+Both interfaces use the same engine, project state, and execution checks. The runtime exposes **29 tools**.
 
 | Area | Tools |
 | --- | --- |
@@ -302,7 +304,7 @@ Both interfaces use the same engine, project state, and execution checks. The ru
 | Hypotheses | `hypothesis_create`, `hypothesis_list`, `hypothesis_review` |
 | Validation | `plan_create`, `plan_execute`, `run_read` |
 | Chains | `chain_propose`, `chain_create` |
-| Knowledge | `knowledge_search`, `knowledge_import` |
+| Knowledge | `knowledge_status`, `knowledge_search`, `knowledge_read`, `knowledge_sync`, `knowledge_import`, `knowledge_reference_review` |
 | Reporting | `report_generate` |
 | Rendering and discovery | `browser_render`, `browser_crawl` |
 
@@ -314,7 +316,62 @@ python3 hooks/runtime.py mcp --project /absolute/project
 
 Register the command and its absolute arguments in your client's MCP configuration. The installer does not automatically register a global MCP server. Interrupted request reservations retain their budget. Inspect the execution state and use `runtime.py recover --project ...` only after confirming that the original request process is no longer running.
 
-The knowledge base currently contains 18 project-authored reasoning patterns and five initial CVE references with source links and prerequisites. It is not a fully reviewed exploit corpus. `knowledge_import` accepts reviewed structured cases with provenance and license information.
+### SQLite CVE and public PoC references
+
+Knowledge lives in the project's private **`evidence.sqlite`**, alongside captured evidence. The old `cve-seeds.json` reader has been removed. A version-controlled [SQL bootstrap snapshot](knowledge/bootstrap.sql) initializes **18 reasoning patterns, 40 CVE records, 1,247 reference records and 620 CVE-linked PoC candidates** on first catalog use. These are reference records, not verified exploits or target findings. Counts can grow after synchronization; the same repository may be referenced by multiple CVEs.
+
+```mermaid
+flowchart LR
+    SNAP["Bundled SQL snapshot<br/>conditions and URL metadata"] --> KB[("Project SQLite catalog<br/>entries, products, references, FTS5")]
+    CVE["CVE Services<br/>official record metadata"] --> SYNC["Explicit knowledge_sync<br/>bounded JSON downloads and cache"]
+    POC["PoC-in-GitHub<br/>public repository URL index"] --> SYNC
+    SYNC --> KB
+    KB --> SEARCH["knowledge_search / knowledge_read<br/>product, family, conditions, provenance"]
+    SEARCH --> AI["Agent compares with<br/>Burp, JS and HTTP history"]
+    AI --> REVIEW["Hypothesis, controls<br/>reference review or refutation"]
+    REVIEW --> KB
+```
+
+| SQLite table | Stored data |
+| --- | --- |
+| `knowledge_entries` / `knowledge_products` | CVE or case conditions, affected products and upstream version ranges; version data is not an automatic applicability verdict |
+| `knowledge_references` | Deduplicated URL per CVE, relation, provider, retrieval hash/date, upstream terms, review state and review note |
+| `knowledge_fts` | FTS5 retrieval over titles, products and conditions; literal SQL search is available when FTS5 is unavailable |
+| `knowledge_revisions` / `knowledge_fetches` | Local entry revisions and bounded raw provider JSON, with SHA-256 and conditional HTTP cache metadata |
+| `knowledge_sync_runs` | Completed, partial and failed collection outcomes, including truncation and unattempted IDs |
+
+Search is offline and paginated. Results are compact; use `knowledge_read` for affected version data and reference pages. `candidate_list` remains bounded triage across the 18 reasoning patterns. The agent retrieves relevant CVEs using the technology and input path established in Burp/JS evidence, then compares prerequisites and counterexamples before creating a hypothesis.
+
+For MCP, call:
+
+```json
+{"tool":"knowledge_search","arguments":{"query":"middleware authorization","product":"Next.js","family":"auth","kind":"cve_reference","limit":10,"offset":0}}
+```
+
+```json
+{"tool":"knowledge_read","arguments":{"entry_id":"CVE-2025-29927","limit":20,"offset":0}}
+```
+
+Follow `next_offset` for search and `reference_next_offset` for references. Refresh or add explicit CVE IDs with:
+
+```json
+{"tool":"knowledge_sync","arguments":{"cve_ids":["CVE-2025-29927","CVE-2024-34351"],"include_poc":true,"max_poc_refs":100}}
+```
+
+These JSON objects describe tool names/arguments; MCP clients invoke the corresponding tools. For the CLI, save just the arguments object in a file:
+
+```sh
+python3 hooks/runtime.py call --project /absolute/project knowledge_sync --args-file /absolute/sync-args.json
+python3 hooks/runtime.py call --project /absolute/project knowledge_status
+```
+
+`knowledge_sync` requests only JSON from two fixed HTTPS providers: [CVE Services](https://cveawg.mitre.org/api/cve/CVE-2025-29927) and [nomi-sec/PoC-in-GitHub](https://github.com/nomi-sec/PoC-in-GitHub). It accepts 1–50 explicit CVE IDs, at most 1,000 indexed PoC candidates per CVE (default 100), an 8 MiB response bound, a 12-second request timeout and a 120-second scheduling budget. Resume unattempted IDs after a partial run. The bundled snapshot selects at most 25 indexed repositories per CVE in canonical URL order and records truncation; this is not a credibility ranking. Official CVE references tagged as exploits are also retained as unverified candidates.
+
+Reference metadata collection is an explicit public-data operation using no target cookies, Authorization headers, environment proxy, redirect following or PoC source downloads. It does not contact the assessment target. **All target validation remains fixed to `http://127.0.0.1:8888`.** Use `offline:true` to rebuild from locally cached provider JSON without network access. A missing cache is reported, not silently treated as no vulnerability.
+
+A public index can contain negative tests, scanners, unrelated repositories or malicious claims. New references start `unreviewed`; `knowledge_reference_review` records `metadata_reviewed`, `content_reviewed` or `rejected` with an explicit note. These states record the caller's assessment, never exploit execution or target verification. Resynchronization preserves reference reviews and editorial conditions; REJECTED CVE records are hidden from normal search. Missing CWE classifications remain `unclassified` until assessed rather than being labeled as another vulnerability family. Old generic project knowledge objects migrate idempotently; `knowledge_import` writes structured cases to the normalized catalog with provenance, terms and conditions.
+
+The public SQL snapshot includes project-authored conditions and factual product/version/URL metadata. It excludes upstream descriptive prose, PoC code, raw provider payloads and private evidence. Original materials retain their own terms; repository licenses are **unknown unless independently checked**. See [knowledge/README.md](knowledge/README.md) for collection coverage and trust semantics.
 
 ## Repository map
 
@@ -327,7 +384,7 @@ burp-analyze/
 ├── analysis/                Static AST scanner and pinned parser dependencies
 ├── browser/                 Optional Obscura collection adapter
 ├── hooks/                   Runtime launcher, parsers, installers
-├── knowledge/               Reasoning patterns and CVE references
+├── knowledge/               SQL bootstrap, provenance and collection coverage
 └── tests/                   Synthetic regression tests
 ```
 

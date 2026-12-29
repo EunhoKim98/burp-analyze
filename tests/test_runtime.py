@@ -422,8 +422,8 @@ class RuntimeCase(unittest.TestCase):
         self.assertEqual(len(knowledge.seeds()), 18)
         with self.assertRaises(PolicyError):
             knowledge.add(self.engine.store, {"id": "CVE-TEST"})
-        self.assertTrue(knowledge.search(self.engine.store, family="xxe"))
-        self.assertEqual(len(knowledge.entries(self.engine.store)), 23)
+        self.assertTrue(knowledge.search(self.engine.store, family="xxe")["items"])
+        self.assertGreaterEqual(knowledge.status(self.engine.store)["entry_kinds"]["cve_reference"], 40)
 
     def test_mcp_initialize_tools_error_and_status(self):
         requests = [{"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-03-26"}},
@@ -436,7 +436,7 @@ class RuntimeCase(unittest.TestCase):
         replies = [json.loads(x) for x in out.getvalue().splitlines()]
         self.assertEqual(len(replies), 4)
         self.assertEqual(replies[0]["result"]["protocolVersion"], "2025-03-26")
-        self.assertEqual(len(replies[1]["result"]["tools"]), 25)
+        self.assertEqual(len(replies[1]["result"]["tools"]), 29)
         self.assertFalse(replies[2]["result"]["isError"])
         self.assertTrue(replies[3]["result"]["isError"])
 

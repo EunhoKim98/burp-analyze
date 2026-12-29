@@ -3,7 +3,7 @@ name: burp-analyze
 description: Investigate web/API vulnerability hypotheses from Burp evidence, JavaScript, HTTP history, and bounded rendered discovery. Local runtime for Codex and Claude Code.
 ---
 
-# burp-analyze v2.3 — Evidence-led investigation
+# burp-analyze v2.4 — Evidence-led investigation
 
 ## Runtime location
 
@@ -55,7 +55,9 @@ Use the same MCP tools or `runtime.py call` implementations.
 3. **Run bundle analysis by default after import.** Read `agents/agent-phase2-js.md`; use `bundle_analyze` → `bundle_search` → `bundle_read` for captured JS, inline scripts, modules, chunks, source-map `sourcesContent`, APIs, and sinks. Refresh after new imports. Missing assets are not automatically fetched.
 4. Use `observation_record` to save account/object/state/input/output/API relationships, explicitly separating `certainty=observed` and `inferred`. Reuse them through `relation_search`.
 5. Treat `candidate_list` as keyword triage across 18 families, not complete reasoning or confirmation.
-6. Use `knowledge_search` to compare prerequisites, proof requirements, and refutations with the actual target.
+6. Inspect `knowledge_status`, then use paged `knowledge_search` with the observed product/feature, family and `kind=cve_reference` to compare prerequisites, proof requirements and refutations. Use `knowledge_read` for affected branch data and paged references. A PoC candidate or version match is not a finding.
+7. If relevant CVEs are absent/stale, use explicit `knowledge_sync(cve_ids=[...])` for bounded public JSON metadata collection. Use `offline=true` with a local cache when external collection is unavailable. No arbitrary URLs, source-code download or PoC execution. This public-data operation never reuses target credentials; target validation still uses the fixed proxy.
+8. Treat references as unreviewed leads until assessed. Record useful/rejected reference assessments using `knowledge_reference_review` with a source-backed note; review states do not prove exploit execution. Preserve collection failures, index truncation, rejected records and missing applicability prerequisites. Connect any new CVE hypothesis back to actual Burp/JS/history evidence.
 
 Do not stop at the first 200 records. Preserve same-URL body, account, response, and ordering variants. The parser does not expose reliable capture timestamps; file ordinals are not real timestamps.
 

@@ -30,8 +30,12 @@ TOOLS = [
     ("candidate_list", "Keyword triage across 18 families, NOT confirmation; follow next_offset.", obj(PAGING)),
     ("observation_record", "Persist an evidence-backed relation. Required: subject,predicate,object,certainty=observed/inferred,evidence_ids (traffic or runs). Semantic assessment belongs to caller.", obj({"observation": ANY_OBJECT}, ["observation"])),
     ("relation_search", "Search persisted relations without conflating observed and inferred facts.", obj({"query": S, "certainty": {"enum": ["observed", "inferred"]}, **PAGING})),
-    ("knowledge_search", "Find reasoning patterns or imported CVE/cases with prerequisites/proof/refutations.", obj({"query": S, "family": S})),
-    ("knowledge_import", "Import a reviewed structured case with provenance/license. Never executes PoC code.", obj({"entry": ANY_OBJECT}, ["entry"])),
+    ("knowledge_search", "Paged SQLite FTS search for patterns/CVEs/cases, product and family filters. Matches and public PoC counts do not verify applicability. No network.", obj({"query": S, "family": S, "product":S, "kind":{"enum":["reasoning_pattern","cve_reference","case_reference"]}, "review_status":{"enum":["unreviewed","metadata_reviewed","content_reviewed","rejected"]}, "include_rejected":{"type":"boolean"}, **PAGING})),
+    ("knowledge_status", "Local SQLite catalog counts, provenance/review coverage and sync history count. No network.", obj()),
+    ("knowledge_read", "Read conditions, affected release data and paged reference URLs with provenance/review state. Follow reference_next_offset. No PoC download/execution.", obj({"entry_id":S,"include_rejected":{"type":"boolean"},**PAGING},["entry_id"])),
+    ("knowledge_sync", "Explicit public METADATA download from fixed CVE Services and PoC-in-GitHub providers for 1-50 CVE IDs; URLs only, not PoC code. Uses no target credentials; separate from target validation. Offline mode reuses local metadata cache. 120s scheduling budget; resume remaining IDs.", obj({"cve_ids":{"type":"array","items":S,"minItems":1,"maxItems":50},"include_poc":{"type":"boolean"},"offline":{"type":"boolean"},"max_poc_refs":{"type":"integer","minimum":1,"maximum":1000}},["cve_ids"])),
+    ("knowledge_reference_review", "Record the caller's review/rejection of one reference with a note. Metadata/content reviewed never means an exploit was executed or verified against this target.", obj({"reference_id":S,"status":{"enum":["unreviewed","metadata_reviewed","content_reviewed","rejected"]},"note":S},["reference_id","status","note"])),
+    ("knowledge_import", "Import a structured case into SQLite with conditions/provenance/license and explicit review status. Never executes PoC code.", obj({"entry": ANY_OBJECT}, ["entry"])),
     ("hypothesis_create", "Create one family/endpoint/credential hypothesis. Required: family,title,evidence_ids,prerequisites,expected_observation,counterexample,stop_conditions. Optional credential_evidence_id binds an explicitly selected captured session from the exact same origin; no arbitrary cookie injection or cross-origin reuse.", obj({"hypothesis": ANY_OBJECT}, ["hypothesis"])),
     ("plan_create", "Create read-only baseline/control/probe. Required: hypothesis_id,evidence_id,purpose,expected_observation,stop_condition,effect=read_only,role. Optional changes={url,body,headers,auth:captured/anonymous}. Optional discovery_id permits an exact observed depth<=3 rendered-anchor GET destination with a reviewed read rule; parent evidence/credentials remain linked and the request is labeled derived. Endpoints need project read rules.", obj({"plan": ANY_OBJECT}, ["plan"])),
     ("plan_execute", f"ACTIVE request via {PROXY_URL} only. Checks scope/rules/budgets; no redirect/direct fallback. Requires an explicit saved plan.", obj({"plan_id": S}, ["plan_id"])),
@@ -47,8 +51,8 @@ TOOLS = [
 
 def tools_list():
     return [{"name": name, "description": desc, "inputSchema": schema,
-             "annotations": {"readOnlyHint": name in {"project_status", "hypothesis_list", "session_candidates", "work_read", "evidence_search", "evidence_read", "candidate_list", "knowledge_search", "run_read", "relation_search", "bundle_search", "bundle_read"},
-                             "destructiveHint": False, "openWorldHint": name in {"plan_execute", "browser_render"}}}
+             "annotations": {"readOnlyHint": name in {"project_status", "hypothesis_list", "session_candidates", "work_read", "evidence_search", "evidence_read", "candidate_list", "knowledge_search", "knowledge_status", "knowledge_read", "run_read", "relation_search", "bundle_search", "bundle_read"},
+                             "destructiveHint": False, "openWorldHint": name in {"plan_execute", "browser_render", "browser_crawl", "knowledge_sync"}}}
             for name, desc, schema in TOOLS]
 
 

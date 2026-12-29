@@ -39,6 +39,7 @@ class Engine:
         from .browser import binary_path
         hypotheses = self.store.all("hypothesis")
         return {"project": str(self.store.root), "proxy": PROXY_URL,
+                "knowledge": knowledge.status(self.store),
                 "traffic": self.store.db.execute("SELECT count(*) FROM traffic").fetchone()[0],
                 "attempts": self.store.db.execute("SELECT count(*) FROM attempts").fetchone()[0],
                 "hypothesis_count": len(hypotheses),
@@ -92,7 +93,7 @@ class Engine:
     def candidates(self, limit=30, offset=0):
         page = evidence.search(self.store, limit=limit, offset=offset)
         items = []
-        patterns = knowledge.entries(self.store)
+        patterns = knowledge.seeds()
         for row in page["items"]:
             raw = self.store.traffic(row["id"])
             req, resp = evidence.parse_http(raw["request"]), evidence.parse_http(raw["response"])
@@ -486,6 +487,8 @@ class Engine:
         lines += ["## Chains", "", json.dumps(chains, ensure_ascii=False, indent=2), "",
                   "## Coverage", "", f"Indexed records: {status['traffic']}; attempts: {status['attempts']}; read rules: {status['read_rules']}", "",
                   "Review untested families and inconclusive hypotheses before treating this report as complete.", ""]
+        lines += ["## Reference knowledge", "", json.dumps(status['knowledge'], ensure_ascii=False, indent=2), "",
+                  "Catalog counts are reference coverage, not reviewed target coverage or confirmed vulnerabilities. Public PoC candidates remain unverified unless separately reviewed; no PoC code is executed.", ""]
         latest = sorted(self.store.all("bundle_analysis"), key=lambda x:x["created"], reverse=True)
         lines += ["## JavaScript bundle analysis", ""]
         if latest:
@@ -530,6 +533,10 @@ class Engine:
             "relation_search": lambda: self.relations(**args),
             "knowledge_search": lambda: knowledge.search(self.store, **args),
             "knowledge_import": lambda: knowledge.add(self.store, args["entry"]),
+            "knowledge_status": lambda: knowledge.status(self.store),
+            "knowledge_read": lambda: knowledge.read(self.store, **args),
+            "knowledge_sync": lambda: knowledge.sync(self.store, **args),
+            "knowledge_reference_review": lambda: knowledge.review_reference(self.store, **args),
             "hypothesis_create": lambda: self.hypothesize(args["hypothesis"]),
             "plan_create": lambda: self.plan(args["plan"]),
             "plan_execute": lambda: self.execute(args["plan_id"]),

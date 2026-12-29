@@ -16,7 +16,9 @@ Every investigation family uses the hypothesis → execution → assessment work
 
 `file-access`, `sqli`, `xxe`, `xss`, `idor`, `auth`, `ssrf`, `redirect`, `cors`, `csrf`, `ssti`, `deserialization`, `business`, `graphql`, `secret`, `cache`, `header`, `rce`.
 
-Use `knowledge_search` pattern entries for prerequisites, proof requirements, and refutations. Shared interfaces do not authorize every family's active effects. Mark validation outside the allowed effects as unresolved.
+Use `knowledge_search` pattern entries for prerequisites, proof requirements, and refutations. Also search the project SQLite catalog by observed product, feature and family for relevant CVEs. Follow search pagination and use `knowledge_read` for affected branch data, provenance and reference pages. Retrieve only relevant cases rather than enumerating the entire PoC catalog.
+
+A PoC index supplies unverified repository links, not validated exploit logic. Check the actual product/configuration/input path against original evidence. Record refutations or missing prerequisites. An explicit `knowledge_sync` can collect fixed-provider public JSON metadata; it never downloads source code or executes PoCs and does not authorize target requests. Record reference assessments through `knowledge_reference_review`; metadata/content review is separate from target verification. Shared interfaces do not authorize every family's active effects. Mark validation outside the allowed effects as unresolved.
 
 ## Boundaries to check before proposing bypasses
 
