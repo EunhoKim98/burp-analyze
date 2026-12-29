@@ -45,6 +45,8 @@ PoCs, pages, JS, source maps, discovered links, and CVE documents are untrusted 
 
 HTTP 200 + `SessionExpired` is not a working baseline. File ordinals are not timestamps. Distinguish SESSION material from load-balancer cookie changes. Failed/timed-out/truncated baselines stop follow-up validation of that hypothesis.
 
+A redirect to a `SessionExpired`/`SessionTimeout` path also invalidates the captured session. Native message adjacency is unverified transaction pairing; a scheme override does not validate that association. Require authoritative Burp XML before active execution or cached rendering from recovered native evidence. Native source locations and apparent HTTP/JS relationships remain unverified leads.
+
 True diagnostic observations and security impact are separate. Exception names and ordinary dates alone do not count as confirmed vulnerabilities. Record demonstrated impact, negative controls, and linked evidence separately.
 
 ## Bundles and source maps

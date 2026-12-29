@@ -177,7 +177,7 @@ def ingest(store, source):
     return {"source_ref": source_ref, "records_seen_in_scope": count, "skipped": skipped,
             "total_records": store.db.execute("SELECT count(*) FROM traffic").fetchone()[0],
             "parser_coverage": getattr(parser, "coverage", None),
-            "warning": "Native binary recovery is partial; unpaired signatures are not reconstructed. Use XML export for verified coverage." if fmt == "burp_binary_v2" else None}
+            "warning": "Native recovery is partial and request/response pairing is unverified; adjacent messages can belong to different transactions. Active validation requires an authoritative Burp XML export." if fmt == "burp_binary_v2" else None}
 
 
 def search(store, query="", limit=30, offset=0):
@@ -189,7 +189,7 @@ def search(store, query="", limit=30, offset=0):
     rows = store.db.execute("SELECT id,url,method,status,identity_ref,metadata FROM traffic WHERE instr(lower(search_text),?)>0 ORDER BY source,ordinal LIMIT ? OFFSET ?", params).fetchall()
     return {"items": [{**{k: r[k] for k in ("id", "method", "status", "identity_ref")},
                        "url": public_url(r["url"]), "metadata": {k:v for k,v in json.loads(r["metadata"]).items()
-                           if k in {"request_bytes", "response_bytes", "response_view_truncated", "transport_scheme_verified"}}} for r in rows[:limit]],
+                           if k in {"format", "request_bytes", "response_bytes", "response_view_truncated", "transport_scheme_verified", "transaction_pairing_verified", "pairing_basis"}}} for r in rows[:limit]],
             "next_offset": offset + limit if len(rows) > limit else None}
 
 

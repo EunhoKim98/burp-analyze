@@ -46,6 +46,8 @@ python3 hooks/runtime.py call --project /absolute/project evidence_ingest --args
 
 Pass JSON arguments through files. Do not put passwords/cookies on the command line. Handle Unicode and spaces as normal path arguments. Use a stable copy or XML export if the original is open/changing, and do not modify the original project.
 
+Native recovery does not verify transaction pairing: adjacent response/request messages can belong to different transactions. `native_origins` establishes only the intended scheme. Retain native output as unverified recovery data; do not attribute a response, Date header, or JS body to that request as an established fact. Active execution and cached rendering require authoritative Burp XML evidence. Bundle analysis marks this gap and excludes unverified native records from observed endpoint matches.
+
 ## 2. Inspect evidence and relationships
 
 Use the same MCP tools or `runtime.py call` implementations.
@@ -129,6 +131,7 @@ Separate supported observations, candidates, refutations, inconclusive/blocked i
 - `identity_ref` describes a full credential snapshot; `credential_ref` describes equality of SESSION/Authorization material. AWSALB/CSRF rotation does not establish another user. Neither reference establishes role/ownership.
 - A recognized Burp connection-error page is `proxy_error` even with HTTP 200; stop without a direct fallback.
 - HTTP 200 + `SessionExpired` is not a valid baseline. Inspect `application_state` and `credential_health`, and stop using expired material.
+- A redirect to a `SessionExpired`/`SessionTimeout` path also signals expiration. Do not follow it or retry the rejected credential.
 - Separate true diagnostics from demonstrated vulnerability impact. Exception names, ordinary dates, versions, and available source maps do not inflate confirmed-finding counts.
 - Allocate reading effort across overview, API relationships, custom JS source-to-sink paths, negative controls, history, and chain links. Avoid consuming the whole budget on repeated JS or large maps.
 - For append/html/innerHTML sinks, connect actual API fields and encoding contexts. A sink without controllability, reachability, and execution context is a candidate, not confirmed XSS.

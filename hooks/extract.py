@@ -320,7 +320,7 @@ class BurpBinaryV2Parser(BurpParser):
         size = self.path.stat().st_size
         self.coverage = {"response_signatures": 0, "recovered_pairs": 0,
                          "unpaired_or_invalid": 0, "parser_revision": self.revision,
-                         "coverage_verified": False}
+                         "coverage_verified": False, "transaction_pairing_verified": False}
         with self.path.open("rb") as source:
             def read_at(offset, length):
                 source.seek(offset)
@@ -380,6 +380,8 @@ class BurpBinaryV2Parser(BurpParser):
                     "captured_authority": host.decode("ascii", errors="replace") if host else parsed.netloc,
                     "transport_scheme_verified": explicit,
                     "scheme_source": "absolute_request_target" if explicit else "unverified_compatibility_representation",
+                    "transaction_pairing_verified": False,
+                    "pairing_basis": "physical_adjacency_only_not_a_transaction_identifier",
                 }
                 self.coverage["recovered_pairs"] += 1
                 yield url, request, response

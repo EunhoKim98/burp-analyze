@@ -141,9 +141,11 @@ python3 hooks/runtime.py tools
 | --- | --- |
 | Burp XML export | Recommended for inspecting exported HTTP records |
 | SQLite input | Opened read-only |
-| Native `.burp` / backup | Streaming HTTP/1.x and HTTP/2 recovery using adjacent message lengths; partial and version-dependent |
+| Native `.burp` / backup | Offline HTTP/1.x and HTTP/2 recovery using adjacent message lengths; partial, with unverified transaction pairing. Active validation requires authoritative Burp XML |
 
 Use a stable, closed copy of the input. Native recovery reports paired and unpaired signatures; those counts do not establish full project coverage. Empty in-scope imports fail instead of producing a clean assessment.
+
+Physical adjacency in a native file can connect messages from different transactions. A `native_origins` setting verifies only the intended transport scheme, not request/response pairing. Native recovery therefore cannot authorize active plans or cached browser rendering. Its bundle output is marked incomplete, and recovered records are excluded from observed endpoint matches. Import Burp's authoritative XML export before attributing response/code behavior to an endpoint or running active validation.
 
 All imported in-scope variants retain original request/response bytes. Text views are bounded, lossy, and best-effort redacted. The HTTP text index is limited to 2 MiB per request/response; original bytes remain separate. The parser does not currently expose capture timestamps, so physical record order must not be treated as chronology.
 
@@ -235,6 +237,8 @@ Captured code is not executed by static analysis. Source-map paths are not opene
 Anonymous controls remove captured Cookie/Authorization headers. Credential-material equality does not establish an account's role or object ownership. Load-balancer cookie rotation does not imply a different user. HTTP `Date` is a recency hint rather than a capture timestamp.
 
 A recognized Burp connection-error page is classified as `proxy_error` even with HTTP 200. It stops validation/crawling without a direct fallback. Application-level `SessionExpired` remains an authentication failure even with HTTP 200. Explicitly expired credentials are not retried. Failed or truncated baselines stop follow-up probes/controls for that hypothesis. Request failures still consume budget, and renaming a hypothesis does not reset its group budget.
+
+A redirect to a `SessionExpired` or `SessionTimeout` path also marks the captured session expired, even if its response body is empty. The redirect is not followed.
 
 ### Execution boundaries
 

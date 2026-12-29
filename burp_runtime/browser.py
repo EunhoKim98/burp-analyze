@@ -32,6 +32,7 @@ def binary_path():
 def authorize_plan(engine, plan, cached=False):
     """Cached evidence still needs current scope, read rules and credential health."""
     cfg = engine.store.config
+    engine.check_evidence_provenance(plan["evidence_id"])
     check_request(cfg, plan["method"], plan["url"], plan["headers"], plan["body"])
     if not cached and plan["policy_sha256"] != digest(dump(cfg).encode()):
         raise PolicyError("Unexecuted browser plan predates current project settings")

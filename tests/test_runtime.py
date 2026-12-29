@@ -200,6 +200,10 @@ class RuntimeCase(unittest.TestCase):
             row=engine.store.traffic(evidence.search(engine.store)["items"][0]["id"])
             self.assertEqual(row["url"],"https://app.invalid/api/read")
             self.assertTrue(json.loads(row["metadata"])["transport_scheme_verified"])
+            self.assertFalse(json.loads(row["metadata"])["transaction_pairing_verified"])
+            h=engine.hypothesize({"family":"sqli","title":"fixture","evidence_ids":[row['id']],"prerequisites":["read"],"expected_observation":"fixture","counterexample":"normal","stop_conditions":["error"]})
+            with self.assertRaisesRegex(PolicyError,"pairing is unverified"):
+                engine.plan({"hypothesis_id":h["id"],"evidence_id":row['id'],"purpose":"fixture","expected_observation":"fixture","stop_condition":"error","effect":"read_only","role":"baseline"})
         finally:engine.close()
 
     def test_native_old_revision_cannot_silently_mix_record_ids(self):
@@ -250,6 +254,22 @@ class RuntimeCase(unittest.TestCase):
             self.engine.execute(plan["id"])
         network.assert_not_called()
 
+    def test_legacy_native_plan_cannot_execute_or_reuse_cache_without_verified_pairing(self):
+        plan = self.plan(role="baseline")
+        with patch("burp_runtime.transport.request", return_value=response()):
+            self.engine.execute(plan["id"])
+        row = self.engine.store.traffic(self.eid)
+        metadata = json.loads(row["metadata"])
+        metadata.update(format="burp_binary_v2", transport_scheme_verified=True)
+        metadata.pop("transaction_pairing_verified", None)
+        self.engine.store.db.execute("UPDATE traffic SET metadata=? WHERE id=?", (json.dumps(metadata), self.eid))
+        with patch("burp_runtime.transport.request") as network, patch("burp_runtime.browser.subprocess.Popen") as child:
+            with self.assertRaisesRegex(PolicyError, "pairing is unverified"):
+                self.engine.execute(plan["id"])
+            with self.assertRaisesRegex(PolicyError, "pairing is unverified"):
+                self.engine.call("browser_render", {"plan_ids": [plan["id"]]})
+            network.assert_not_called(); child.assert_not_called()
+
     def test_evidence_relations_and_unverified_chain_persist(self):
         item = self.engine.observation({"subject": "captured-session", "predicate": "may-read", "object": "fixture-object",
                                         "certainty": "inferred", "evidence_ids": [self.eid]})
@@ -299,6 +319,18 @@ class RuntimeCase(unittest.TestCase):
                 self.engine.execute(self.plan(h,changes={'url':'https://app.invalid/api/read?new=condition'})['id'])
             self.assertEqual(network.call_count,1)
         self.assertEqual(self.engine.store.get('hypothesis',h['id'])['status'],'ready')
+
+    def test_redirect_to_session_expired_marks_credentials_and_stops_followup(self):
+        for location in ["/Admin/SessionExpired", "https://app.invalid/Admin/SessionExpired"]:
+            self.assertEqual(classify(302, b"", [("Location", location)]), "session_expired")
+        self.assertEqual(classify(302, b"", [("Location", "/Admin/SessionExpiredInformation")]), "redirect")
+        h = self.hypothesis()
+        with patch("burp_runtime.transport.request", return_value=response(b"", 302, [("Location", "/Admin/SessionExpired")])) as network:
+            run = self.engine.execute(self.plan(h, role="baseline")["id"])
+            self.assertEqual(run["application_state"], "session_expired")
+            with self.assertRaisesRegex(PolicyError, "explicitly rejected as expired"):
+                self.engine.execute(self.plan(h, changes={"url": "https://app.invalid/api/read?next=1"})["id"])
+            self.assertEqual(network.call_count, 1)
 
     def test_failed_baseline_stops_followup_control(self):
         h=self.hypothesis()

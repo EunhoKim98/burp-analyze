@@ -54,6 +54,19 @@ class BundlesCase(unittest.TestCase):
         sid=dep['source_id'];r=self.e.call('bundle_read',{'analysis_id':self.id,'source_id':sid,'limit':10});self.assertEqual(r['next_offset'],10)
         r2=self.e.call('bundle_read',{'analysis_id':self.id,'source_id':sid,'offset':10});self.assertTrue(r2['text'])
 
+    def test_unverified_native_pairing_is_not_reported_as_observed_endpoint_match(self):
+        self.import_rows([('/app.js','fetch("/api/read");','text/javascript'),('/api/read','{}','application/json')])
+        for row in self.e.store.db.execute('SELECT id,metadata FROM traffic').fetchall():
+            metadata=json.loads(row['metadata']);metadata.update(format='burp_binary_v2',transport_scheme_verified=True)
+            self.e.store.db.execute('UPDATE traffic SET metadata=? WHERE id=?',(json.dumps(metadata),row['id']))
+        result=self.analyze()
+        self.assertFalse(result['offline_index_complete_within_limits'])
+        self.assertEqual(result['unverified_transaction_records'],2)
+        self.assertIn('unverified_transaction_pairing',result['limits_hit'])
+        endpoint=self.search(kind='endpoint')['items'][0]
+        self.assertEqual(endpoint['matched_traffic_evidence_ids'],[])
+        self.assertTrue(endpoint['unverified_pairing_evidence_ids'])
+
     def test_map_segments_embedded_sources_untrusted_paths_and_location(self):
         original='document.body.innerHTML=location.hash;'
         sm={'version':3,'sources':['../../../../do-not-open.ts'],'sourcesContent':[original],'names':[],'mappings':'AAAA'}

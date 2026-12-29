@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Block active execution and cached rendering from native recovery when transaction pairing is unverified. Physical message adjacency does not establish a request/response relationship; an origin override only establishes the scheme. Mark native bundle attribution as incomplete and exclude these records from observed endpoint matches.
+- Recognize redirects to `SessionExpired`/`SessionTimeout` as expired sessions, including empty-body HTTP 302 responses, and stop further use of that captured credential.
 - Recheck current scope, read rules and credential health before cached Obscura rendering; reject stale unexecuted plans before starting the browser.
 - Distinguish newly executed and reused browser run IDs, and collect forms with default actions without submitting them.
 - Accept expected 401/403 negative controls only with a stated basis and an explicit matching status check. Keep expired sessions and failed baselines invalid.

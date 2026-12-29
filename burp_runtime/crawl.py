@@ -59,7 +59,7 @@ def crawl(engine,plan_ids,max_depth=3,max_pages=10,max_seconds=60,settle_ms=500)
         used=[engine.store.get('run',i) for i in rendered['run_ids']]
         docruns=[r for r in used if r['plan_id']==plan['id']]
         page={'url':evidence.public_url(url),'depth':depth,'plan_id':plan['id'],'browser_id':rendered['id'],'run_ids':rendered['run_ids'],'validated':False,'links_truncated':rendered['result'].get('links_truncated',False),'forms_truncated':rendered['result'].get('forms_truncated',False)};pages.append(page)
-        states=[classify(r.get('response',{}).get('status',0),base64.b64decode(r.get('response',{}).get('body_base64',''))) for r in docruns]
+        states=[classify(r.get('response',{}).get('status',0),base64.b64decode(r.get('response',{}).get('body_base64','')),r.get('response',{}).get('headers',[])) for r in docruns]
         if 'proxy_error' in states:stop='proxy_error';break
         if not docruns or any(state in INVALID_BASELINE_STATES for state in states):stop='document_or_session_not_validated';break
         if any(not any(v.lower().split(';',1)[0].strip() in {'text/html','application/xhtml+xml'} for k,v in r.get('response',{}).get('headers',[]) if k.lower()=='content-type') for r in docruns):stop='non_html_document';break

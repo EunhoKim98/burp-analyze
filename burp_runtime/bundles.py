@@ -118,7 +118,7 @@ def analyze(store, max_asset_bytes=MAX_BODY, max_total_bytes=MAX_TOTAL):
         raise PolicyError('Bundle limits: asset 1 KiB..32 MiB; total >= asset and <=256 MiB')
     analysis_id='b-'+uuid.uuid4().hex[:12]
     directory=store.root/'bundle-analysis'/analysis_id;directory.mkdir(parents=True,mode=0o700)
-    assets={};maps={};items=[];sources={};total=0;limitations=[];limits_hit=set();inventory=collections.defaultdict(list)
+    assets={};maps={};items=[];sources={};total=0;limitations=[];limits_hit=set();inventory=collections.defaultdict(list);unverified_pairs=set()
     def add(kind, **data):
         if len(items)>=MAX_ITEMS:
             limits_hit.add('global_item_limit');return
@@ -136,10 +136,13 @@ def analyze(store, max_asset_bytes=MAX_BODY, max_total_bytes=MAX_TOTAL):
         sources[key]={'source_id':key,'body_sha256':digest(raw),'characters':len(code),'utf8_bytes':len(raw),**metadata}
         return key
     # Enumerate every in-scope record; per-asset caps are explicit, never silent truncation.
-    for row in store.db.execute('SELECT id,url,method,status,response FROM traffic ORDER BY source,ordinal'):
+    for row in store.db.execute('SELECT id,url,method,status,response,metadata FROM traffic ORDER BY source,ordinal'):
         if not any(scope_matches(row['url'],rule) for rule in store.config['scope']):continue
         path=urlsplit(row['url']).path
-        inventory[(row['method'],path)].append(row['id'])
+        provenance=json.loads(row['metadata'])
+        if provenance.get('format')=='burp_binary_v2' and provenance.get('transaction_pairing_verified') is not True:
+            unverified_pairs.add(row['id']);limits_hit.add('unverified_transaction_pairing')
+        else:inventory[(row['method'],path)].append(row['id'])
         head=row['response'].split(b'\r\n\r\n',1)[0].decode('latin-1').lower()
         isjs=bool(re.search(r'\.(?:m?js|cjs)$',path,re.I)) or 'javascript' in head or 'ecmascript' in head
         ismap=path.lower().endswith('.map')
@@ -293,12 +296,20 @@ def analyze(store, max_asset_bytes=MAX_BODY, max_total_bytes=MAX_TOTAL):
         if asset['analysis_status']=='pending':asset['analysis_status']=sources[asset['source_id']]['analysis_status']
         add('asset',**{k:v for k,v in asset.items() if not k.startswith('_')})
     for meta in sources.values():
+        affected=sorted(set(meta.get('evidence_ids',[])) & unverified_pairs)
+        if affected:meta['unverified_pairing_evidence_ids']=affected
         if meta['origin_kind'] in {'captured_map','inline_map','sources_content'}:add('map',**meta)
+    for item in items:
+        affected=sorted(set(item.get('evidence_ids',[])) & unverified_pairs)
+        if affected:item['unverified_pairing_evidence_ids']=affected
+    if unverified_pairs:
+        limitations.append('Native physical adjacency does not verify request/response pairing. Recovered code may be associated with the wrong URL; import authoritative XML before endpoint attribution or active validation.')
     counts=dict(collections.Counter(i['kind'] for i in items));manifest=[]
     for asset in assets.values():manifest.append([asset['url'],asset['body_sha256'],asset['status'],sorted(asset['evidence_ids'])])
     complete=not limits_hit and all(s.get('analysis_status','parsed') in {'parsed','non_javascript_source'} for s in sources.values() if s['origin_kind'] in {'captured_javascript','inline_script','sources_content'})
     summary={'id':analysis_id,'created':now(),'runtime_version':__version__,'scanner_sha256':digest((ROOT/'analysis/scan.mjs').read_bytes()),'parser_versions':sorted({s.get('parser','')+'@'+s.get('parser_version','') for s in sources.values() if s.get('parser')}),'analysis_type':'offline_ast_and_source_maps','counts':counts,'captured_asset_variants':len(assets),'source_count':len(sources),'source_origin_counts':dict(collections.Counter(s['origin_kind'] for s in sources.values())),'parser_status_counts':dict(collections.Counter(s.get('analysis_status','not_javascript') for s in sources.values())),'asset_status_counts':dict(collections.Counter(a['analysis_status'] for a in assets.values())),'uncaptured_asset_references':sum(x['kind']=='asset_reference' and x.get('captured') is False for x in items),'unavailable_embedded_sources':sum(s.get('missing_sources',0) for s in sources.values() if s['origin_kind'] in {'captured_map','inline_map'}),'analyzed_utf8_bytes':total,'manifest_sha256':digest(dump(manifest).encode()),'scope_sha256':digest(dump(store.config['scope']).encode()),'input_traffic_records':store.db.execute('SELECT count(*) FROM traffic').fetchone()[0],'offline_index_complete_within_limits':complete,'limits_hit':sorted(limits_hit),'limits':{'max_asset_bytes':max_asset_bytes,'max_total_bytes':max_total_bytes,'max_sources':MAX_SOURCES,'max_items':MAX_ITEMS},'limitations':sorted(set(limitations+['Index completeness is not complete Burp recovery, full application coverage, taint proof, or a confirmed vulnerability.','No code, source-map path or sourceURL was executed/opened; missing references were not fetched.','Source-map locations and wrapper/module detection are hints requiring original-code review.','Relative request URLs are document-base-dependent and not automatically linked to captured traffic.','A strict parse error, unsupported map/encoding, timeout or budget exclusion is uncovered analysis, not a clean result.','Absent chunks, runtime-generated URLs and sources without embedded content remain unexamined.']))}
     summary['knowledge']=knowledge_content.for_bundle(store,analysis_id,directory,sources)
+    summary['unverified_transaction_records']=len(unverified_pairs)
     payload={'summary':summary,'sources':sources,'items':items}
     target=directory/'index.json';target.write_text(dump(payload),encoding='utf-8');target.chmod(0o600)
     store.put('bundle_analysis',analysis_id,summary);store.audit('bundle_analyzed',{'id':analysis_id,'source_count':len(sources),'network_requests':0})

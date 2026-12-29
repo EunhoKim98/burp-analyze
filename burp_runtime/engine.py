@@ -189,9 +189,7 @@ class Engine:
         if data["evidence_id"] not in h["evidence_ids"]:
             raise PolicyError("Plan evidence is not attached to hypothesis")
         row = self.store.traffic(data["evidence_id"])
-        metadata = json.loads(row["metadata"])
-        if metadata.get("format") == "burp_binary_v2" and not metadata.get("transport_scheme_verified"):
-            raise PolicyError("Native request transport is unverified. Use XML export or reimport into a project with an explicit native_origins mapping")
+        self.check_evidence_provenance(data["evidence_id"])
         parsed = evidence.parse_http(row["request"])
         try:
             body = parsed["encoded_body"].decode("utf-8")
@@ -263,6 +261,14 @@ class Engine:
                 "url": evidence.public_url(plan["url"]), "headers": evidence.redact(plan["headers"]),
                 "body_preview": evidence.redact(plan["body"][:1000])}
 
+    def check_evidence_provenance(self, evidence_id):
+        metadata = json.loads(self.store.traffic(evidence_id)["metadata"])
+        if metadata.get("format") == "burp_binary_v2":
+            if not metadata.get("transport_scheme_verified"):
+                raise PolicyError("Native request transport is unverified. Use XML export or reimport into a project with an explicit native_origins mapping")
+            if metadata.get("transaction_pairing_verified") is not True:
+                raise PolicyError("Native request/response pairing is unverified; physical adjacency can connect different transactions. Import an authoritative Burp XML export before active validation")
+
     def execute(self, plan_id):
         current_file = (self.store.root / "project.json").read_bytes()
         if current_file != self._config_file:
@@ -270,6 +276,7 @@ class Engine:
             self.store.config = validate_config(json.loads(current_file))
             self._config_file = current_file
         plan = self.store.get("plan", plan_id)
+        self.check_evidence_provenance(plan["evidence_id"])
         h = self.store.get("hypothesis", plan["hypothesis_id"])
         if digest(dump(self.store.config).encode()) != plan["policy_sha256"]:
             raise PolicyError("Project settings changed; create a new plan")
@@ -319,7 +326,7 @@ class Engine:
             result = transport.request(plan["method"], plan["url"], plan["headers"], plan["body"], cfg,
                                        ca_file=self.store.config.get("ca_file"))
             run["response"] = result
-            run["application_state"] = classify(result["status"], base64.b64decode(result["body_base64"]))
+            run["application_state"] = classify(result["status"], base64.b64decode(result["body_base64"]), result["headers"])
             bad = run["application_state"] == "proxy_error" or result["status"] >= 500 or result["status"] == 429 or result["truncated"]
             run["observation"] = ("proxy_failed_no_direct_fallback" if run["application_state"] == "proxy_error"
                                   else "authentication_or_authorization_response" if result["status"] in {401, 403}
@@ -372,7 +379,7 @@ class Engine:
             for run in runs:
                 role = self.store.get("plan", run["plan_id"])["role"]
                 status = run["response"]["status"]
-                state = classify(status, base64.b64decode(run["response"]["body_base64"]))
+                state = classify(status, base64.b64decode(run["response"]["body_base64"]), run["response"]["headers"])
                 basis = data.get("negative_control_basis")
                 expected_denial = (role == "control" and status in {401, 403}
                                    and isinstance(basis, str) and bool(basis.strip())
