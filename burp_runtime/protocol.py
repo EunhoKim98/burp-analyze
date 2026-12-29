@@ -1,0 +1,102 @@
+"""Small stdio MCP interface. Same tool implementations as the CLI."""
+from __future__ import annotations
+
+import json
+import sys
+
+from . import PROXY_URL, __version__
+from .policy import PolicyError
+
+
+def obj(properties=None, required=None):
+    return {"type": "object", "properties": properties or {}, "required": required or [], "additionalProperties": False}
+
+
+S = {"type": "string"}
+I = {"type": "integer", "minimum": 0}
+PAGING = {"limit": {"type": "integer", "minimum": 1, "maximum": 100}, "offset": I}
+ANY_OBJECT = {"type": "object"}
+TOOLS = [
+    ("project_status", "Counts, hypotheses, limits and fixed proxy. No target requests.", obj()),
+    ("hypothesis_list", "Paged compact hypothesis summaries for resuming large analyses.", obj({"status": S, **PAGING})),
+    ("session_candidates", "Group captured requests by stable session credential material and return recency hints for one exact URL. Load-balancer-cookie rotations do not imply new users. No requests are sent; rejected sessions must not be cycled.", obj({"url": S},['url'])),
+    ("work_read", "Read one saved hypothesis/plan/chain/observation/browser object. Plan credentials are redacted.", obj({"kind": {"enum": ["hypothesis", "plan", "chain", "observation", "browser", "bundle_analysis"]}, "object_id": S}, ["kind", "object_id"])),
+    ("evidence_ingest", "Import a closed Burp/XML file locally. Preserves all in-scope records and original bytes.", obj({"source": S}, ["source"])),
+    ("evidence_search", "Literal local evidence search; use pagination for complete coverage.", obj({"query": S, **PAGING})),
+    ("evidence_read", "Bounded best-effort-redacted request/response view. Raw data stays local.", obj({"evidence_id": S, "offset": I, "limit": {"type": "integer", "minimum": 1, "maximum": 20000}}, ["evidence_id"])),
+    ("bundle_analyze", "OFFLINE static AST/source-map index of captured JS, HTML inline scripts and embedded original sources. No captured code execution or network fetching. Preserves variants; reports parser/budget gaps. Run after import, then page bundle_search/read; structural links are not taint/security proof.", obj({"max_asset_bytes": {"type":"integer","minimum":1024,"maximum":33554432}, "max_total_bytes":{"type":"integer","minimum":1024,"maximum":268435456}})),
+    ("bundle_search", "Page saved module/dependency/API/sink/input/map/asset-reference index. API matches reference captured evidence; missing chunks are not fetched. Snippets/values are best-effort redacted.", obj({"analysis_id":S,"query":S,"kind":{"enum":["asset","module","dependency","endpoint","sink","input","text_assignment","route","asset_reference","map","limitation"]},**PAGING},["analysis_id"])),
+    ("bundle_read", "Read paged original captured or sourcesContent source with provenance and positions. Does not read arbitrary source-map paths. Offset uses Unicode code points; AST columns use UTF-16. No code execution.", obj({"analysis_id":S,"source_id":S,"offset":I,"limit":{"type":"integer","minimum":1,"maximum":20000}},["analysis_id","source_id"])),
+    ("candidate_list", "Keyword triage across 18 families, NOT confirmation; follow next_offset.", obj(PAGING)),
+    ("observation_record", "Persist an evidence-backed relation. Required: subject,predicate,object,certainty=observed/inferred,evidence_ids (traffic or runs). Semantic assessment belongs to caller.", obj({"observation": ANY_OBJECT}, ["observation"])),
+    ("relation_search", "Search persisted relations without conflating observed and inferred facts.", obj({"query": S, "certainty": {"enum": ["observed", "inferred"]}, **PAGING})),
+    ("knowledge_search", "Find reasoning patterns or imported CVE/cases with prerequisites/proof/refutations.", obj({"query": S, "family": S})),
+    ("knowledge_import", "Import a reviewed structured case with provenance/license. Never executes PoC code.", obj({"entry": ANY_OBJECT}, ["entry"])),
+    ("hypothesis_create", "Create one family/endpoint/credential hypothesis. Required: family,title,evidence_ids,prerequisites,expected_observation,counterexample,stop_conditions. Optional credential_evidence_id binds an explicitly selected captured session from the exact same origin; no arbitrary cookie injection or cross-origin reuse.", obj({"hypothesis": ANY_OBJECT}, ["hypothesis"])),
+    ("plan_create", "Create read-only baseline/control/probe. Required: hypothesis_id,evidence_id,purpose,expected_observation,stop_condition,effect=read_only,role. Optional changes={url,body,headers,auth:captured/anonymous}. Endpoints need project read rules.", obj({"plan": ANY_OBJECT}, ["plan"])),
+    ("plan_execute", f"ACTIVE request via {PROXY_URL} only. Checks scope/rules/budgets; no redirect/direct fallback. Requires an explicit saved plan.", obj({"plan_id": S}, ["plan_id"])),
+    ("run_read", "Read paginated best-effort-redacted result; 401/403 do not discard hypotheses.", obj({"run_id": S, "offset": I, "limit": {"type": "integer", "minimum": 1, "maximum": 20000}}, ["run_id"])),
+    ("hypothesis_review", "Record supported/refuted/inconclusive/blocked assessment. Required: hypothesis_id,status,finding,evidence_run_ids,alternative_explanations,limitations. Supported needs baseline/control/probe and proof_checks including positive probe content and control. Reportable vulnerability additionally requires security_property,security_impact,negative_control_basis,impact_evidence_run_ids. Actual impact meaning remains the caller's assessment; bare supported observations are not confirmed-vulnerability counts.", obj({"review": ANY_OBJECT}, ["review"])),
+    ("chain_create", "Connect supported hypotheses using observed response-to-request value flow. Required: title,hypothesis_ids,links=[{from_run,to_run,value,condition}],limitations.", obj({"chain": ANY_OBJECT}, ["chain"])),
+    ("chain_propose", "Save an unverified chain dependency for planning. Required: title,hypothesis_ids,links=[{from_hypothesis,to_hypothesis,required_condition}],limitations. Does not confirm components or links.", obj({"chain": ANY_OBJECT}, ["chain"])),
+    ("report_generate", "Write local report separating supported findings, hypotheses and coverage limitations.", obj()),
+    ("browser_render", "ACTIVE sandboxed Obscura render. All HTTP traffic is fulfilled by executing the supplied saved plans through the fixed proxy; unplanned requests abort. Entry document plan first. macOS sandbox required.", obj({"plan_ids": {"type": "array", "items": S, "minItems": 1, "maxItems": 100}, "settle_ms": {"type": "integer", "minimum": 0, "maximum": 2000}}, ["plan_ids"])),
+]
+
+
+def tools_list():
+    return [{"name": name, "description": desc, "inputSchema": schema,
+             "annotations": {"readOnlyHint": name in {"project_status", "hypothesis_list", "session_candidates", "work_read", "evidence_search", "evidence_read", "candidate_list", "knowledge_search", "run_read", "relation_search", "bundle_search", "bundle_read"},
+                             "destructiveHint": False, "openWorldHint": name in {"plan_execute", "browser_render"}}}
+            for name, desc, schema in TOOLS]
+
+
+def validate_call(name, args):
+    schema = next((s for n, _, s in TOOLS if n == name), None)
+    if schema is None or not isinstance(args, dict):
+        raise PolicyError("Unknown tool or invalid arguments")
+    if set(args) - schema["properties"].keys() or not set(schema["required"]) <= args.keys():
+        raise PolicyError("Unexpected/missing tool arguments")
+
+
+def serve(engine, input_stream=None, output_stream=None):
+    inp, out = input_stream or sys.stdin, output_stream or sys.stdout
+    for line in inp:
+        request = None
+        try:
+            if len(line) > 2 * 1024 * 1024:
+                raise ValueError("JSON-RPC message exceeds 2 MiB")
+            request = json.loads(line)
+            if not isinstance(request, dict) or request.get("jsonrpc") != "2.0":
+                raise ValueError("Invalid JSON-RPC request")
+            ident, method, params = request.get("id"), request.get("method"), request.get("params", {})
+            if method.startswith("notifications/"):
+                continue
+            if method == "initialize":
+                version = params.get("protocolVersion", "2024-11-05")
+                if version not in {"2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25"}:
+                    version = "2024-11-05"
+                result = {"protocolVersion": version, "capabilities": {"tools": {"listChanged": False}},
+                          "serverInfo": {"name": "burp-analyze", "version": __version__}}
+            elif method == "ping":
+                result = {}
+            elif method == "tools/list":
+                result = {"tools": tools_list()}
+            elif method == "tools/call":
+                try:
+                    validate_call(params["name"], params.get("arguments", {}))
+                    value = engine.call(params["name"], params.get("arguments", {}))
+                    result = {"content": [{"type": "text", "text": json.dumps(value, ensure_ascii=False)}], "isError": False}
+                except Exception as exc:
+                    result = {"content": [{"type": "text", "text": str(exc) if isinstance(exc, PolicyError) else f"{type(exc).__name__}: local operation failed; inspect input and project state"}], "isError": True}
+            else:
+                reply = {"jsonrpc": "2.0", "id": ident, "error": {"code": -32601, "message": "Method not found"}}
+                out.write(json.dumps(reply) + "\n"); out.flush()
+                continue
+            if "id" in request:
+                out.write(json.dumps({"jsonrpc": "2.0", "id": ident, "result": result}, ensure_ascii=False) + "\n")
+                out.flush()
+        except Exception:
+            ident = request.get("id") if isinstance(request, dict) else None
+            out.write(json.dumps({"jsonrpc": "2.0", "id": ident, "error": {"code": -32700, "message": "Invalid JSON-RPC input"}}) + "\n")
+            out.flush()

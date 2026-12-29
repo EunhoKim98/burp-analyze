@@ -1,0 +1,7 @@
+{
+  "name": "burp-analyze-browser-adapter",
+  "version": "2.0.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {"playwright-core": "1.66.1"}
+}

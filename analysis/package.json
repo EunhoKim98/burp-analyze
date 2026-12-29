@@ -1,0 +1,10 @@
+{
+  "name": "burp-analyze-static-bundles",
+  "version": "2.2.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@babel/parser": "7.28.5",
+    "acorn": "8.15.0"
+  }
+}

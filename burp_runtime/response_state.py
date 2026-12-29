@@ -1,0 +1,39 @@
+"""Conservative application-level response signals; HTTP 200 is not session proof."""
+from __future__ import annotations
+
+import json
+import re
+
+
+AUTH_FAILURE_STATES = {"session_expired", "authentication_required"}
+
+
+def classify(status: int, body: bytes) -> str:
+    text = body[:65536].decode("utf-8", errors="replace").strip()
+    try:
+        value = json.loads(text)
+    except ValueError:
+        value = text if len(text) <= 256 else None
+    messages = []
+    if isinstance(value, str):
+        messages.append(value)
+    elif isinstance(value, dict):
+        for key, val in value.items():
+            if key.lower() in {"message", "error", "statusmessage", "status_message", "detail"} and isinstance(val, str):
+                messages.append(val)
+    normalized = {re.sub(r"[^a-z]", "", message.lower()) for message in messages}
+    if normalized & {"sessionexpired", "sessiontimeoutexpired", "sessiontimeout", "yoursessionhasexpired"}:
+        return "session_expired"
+    if normalized & {"unauthorized", "authenticationrequired", "loginrequired", "pleaselogin"}:
+        return "authentication_required"
+    if status in {401,403}:
+        return "http_auth_or_authorization_error"
+    if status == 429:
+        return "rate_limited"
+    if status >= 500:
+        return "server_error"
+    if 300 <= status < 400:
+        return "redirect"
+    if isinstance(value,dict) and any(value.get(k) is False for k in ["success","isSuccess","succeeded"]):
+        return "application_error"
+    return "unclassified"
