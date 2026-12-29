@@ -309,6 +309,20 @@ class RuntimeCase(unittest.TestCase):
                 self.engine.execute(control['id'])
             self.assertEqual(network.call_count,1)
 
+    def test_authentication_required_baseline_stops_followup(self):
+        for status, body in [(200, b'{"message":"AuthenticationRequired"}'), (401, b"denied"), (403, b"denied")]:
+            case = RuntimeCase(); case.setUp()
+            try:
+                with self.subTest(status=status), patch("burp_runtime.transport.request", return_value=response(body, status)) as network:
+                    h = case.hypothesis()
+                    case.engine.execute(case.plan(h, role="baseline")["id"])
+                    control = case.plan(h, role="control", changes={"auth": "anonymous"})
+                    with self.assertRaisesRegex(PolicyError, "Baseline failed"):
+                        case.engine.execute(control["id"])
+                    self.assertEqual(network.call_count, 1)
+            finally:
+                case.tearDown()
+
     def test_session_cookie_equality_ignores_load_balancer_rotation(self):
         url='https://app.invalid/api/read'
         a=evidence.credential_ref(self.engine.store,{'cookie':'SESSION=fixture; AWSALB=one'},url)
@@ -376,6 +390,86 @@ class RuntimeCase(unittest.TestCase):
         with self.assertRaises(PolicyError):
             self.engine.review({"hypothesis_id": h["id"], "status": "supported", "finding": "not enough evidence",
                                 "evidence_run_ids": ["unknown"], "alternative_explanations": ["normal"], "limitations": ["fixture"]})
+
+    def denied_control_review(self, status=403, control_body=b'{"message":"AuthenticationRequired"}'):
+        h = self.hypothesis(family="auth")
+        plans = [self.plan(h, role="baseline"),
+                 self.plan(h, role="control", changes={"auth": "anonymous"}),
+                 self.plan(h, changes={"auth": "anonymous", "headers": {"X-Fixture-View": "alternate"}})]
+        with patch("burp_runtime.transport.request", side_effect=[
+                response(b"owned baseline"), response(control_body, status), response(b"SYNTHETIC-PROTECTED")]):
+            runs = [self.engine.execute(p["id"]) for p in plans]
+        return {"hypothesis_id": h["id"], "status": "supported", "finding": "Synthetic alternate-view discrepancy",
+                "evidence_run_ids": [r["id"] for r in runs], "alternative_explanations": ["Controlled fixture only"],
+                "limitations": ["Not a target vulnerability"], "negative_control_basis": "Normal anonymous view is denied",
+                "proof_checks": [{"run_id": runs[1]["id"], "kind": "status_equals", "value": status},
+                                 {"run_id": runs[2]["id"], "kind": "body_contains", "value": "SYNTHETIC-PROTECTED"}]}
+
+    def test_explicit_denied_control_can_support_authorization_discrepancy(self):
+        for status in [401, 403]:
+            case = RuntimeCase(); case.setUp()
+            try:
+                with self.subTest(status=status):
+                    result = case.engine.review(case.denied_control_review(status))
+                    self.assertEqual(result["status"], "supported")
+                    self.assertFalse(result["reviews"][-1]["reportable_vulnerability"])
+            finally:
+                case.tearDown()
+
+    def test_denied_control_requires_basis_and_explicit_status_check(self):
+        review = self.denied_control_review()
+        for missing in ["basis", "status_check"]:
+            invalid = json.loads(json.dumps(review))
+            if missing == "basis":
+                invalid.pop("negative_control_basis")
+            else:
+                invalid["proof_checks"][0] = {"run_id": review["evidence_run_ids"][1], "kind": "body_contains", "value": "AuthenticationRequired"}
+            with self.subTest(missing=missing), self.assertRaises(PolicyError):
+                self.engine.review(invalid)
+
+    def test_expected_denial_does_not_hide_expired_control_or_failed_baseline(self):
+        review = self.denied_control_review(control_body=b'"SessionExpired"')
+        with self.assertRaisesRegex(PolicyError, "authentication failure"):
+            self.engine.review(review)
+        # A denial exception applies only to the negative control, never the baseline.
+        baseline = self.engine.store.get("run", review["evidence_run_ids"][0])
+        baseline["response"] = response(b'"AuthenticationRequired"', 403)
+        self.engine.store.put("run", baseline["id"], baseline)
+        with self.assertRaisesRegex(PolicyError, "authentication failure"):
+            self.engine.review(review)
+
+    def test_cached_browser_plan_rechecks_revoked_rule_before_starting_browser(self):
+        plan = self.plan(role="baseline")
+        with patch("burp_runtime.transport.request", return_value=response()):
+            self.engine.execute(plan["id"])
+        cfg = dict(self.engine.store.config, read_rules=[])
+        (self.root / "project/project.json").write_text(json.dumps(cfg))
+        with patch("burp_runtime.browser.subprocess.Popen") as child, patch("burp_runtime.transport.request") as network:
+            with self.assertRaisesRegex(PolicyError, "read-only rule"):
+                self.engine.call("browser_render", {"plan_ids": [plan["id"]]})
+            child.assert_not_called(); network.assert_not_called()
+
+    def test_cached_browser_plan_rejects_known_expired_credentials(self):
+        plan = self.plan(role="baseline")
+        with patch("burp_runtime.transport.request", return_value=response(b'"SessionExpired"')):
+            self.engine.execute(plan["id"])
+        with patch("burp_runtime.browser.subprocess.Popen") as child:
+            with self.assertRaisesRegex(PolicyError, "expired"):
+                self.engine.call("browser_render", {"plan_ids": [plan["id"]]})
+            child.assert_not_called()
+
+    def test_browser_preflight_rejects_stale_unused_plan_and_invalid_limits(self):
+        plan = self.plan(role="baseline")
+        cfg = dict(self.engine.store.config, scope=["https://app.invalid"])
+        (self.root / "project/project.json").write_text(json.dumps(cfg))
+        with patch("burp_runtime.browser.subprocess.Popen") as child:
+            with self.assertRaisesRegex(PolicyError, "predates"):
+                self.engine.call("browser_render", {"plan_ids": [plan["id"]]})
+            for args in [{"plan_ids": [plan["id"], plan["id"]]}, {"plan_ids": [{}]},
+                         {"plan_ids": [plan["id"]], "settle_ms": True}, {"plan_ids": [plan["id"]], "settle_ms": 0.5}]:
+                with self.subTest(args=args), self.assertRaises(PolicyError):
+                    self.engine.call("browser_render", args)
+            child.assert_not_called()
 
     def test_blocked_hypothesis_needs_no_network_attempt(self):
         h = self.hypothesis(family="xxe")
@@ -481,13 +575,16 @@ class RuntimeCase(unittest.TestCase):
     def test_actual_obscura_brokered_render_without_target_network(self):
         h = self.hypothesis(family="xss")
         plan = self.plan(h, role="baseline")
-        html = b'<html><head><title>Fixture</title></head><body><div id="v">before</div><script>document.getElementById("v").textContent="after";fetch("https://outside.invalid/blocked").catch(()=>{});</script></body></html>'
+        html = b'<html><head><title>Fixture</title></head><body><div id="v">before</div><form><input name="q"></form><script>document.getElementById("v").textContent="after";fetch("https://outside.invalid/blocked").catch(()=>{});</script></body></html>'
         with patch("burp_runtime.transport.request", return_value=response(html, headers=[("Content-Type", "text/html")])) as network:
             result = render(self.engine, [plan["id"]], settle_ms=100)
         self.assertEqual(result["result"]["title"], "Fixture")
         self.assertIn("after", result["result"]["text"])
         self.assertEqual(network.call_count, 1)
         self.assertTrue(any("outside.invalid" in x["url"] for x in result["blocked_requests"]))
+        self.assertEqual(result["result"]["forms"], [{"url": plan["url"], "method": "GET"}])
+        self.assertEqual(result["new_run_ids"], result["run_ids"])
+        self.assertEqual(result["reused_run_ids"], [])
 
     @unittest.skipUnless(sys.platform == "darwin" and binary_path(), "Installed Obscura/macOS required")
     def test_obscura_brokers_script_resource_and_reuses_saved_results(self):
@@ -503,11 +600,13 @@ class RuntimeCase(unittest.TestCase):
         script = b'document.getElementById("x").textContent="resource executed";'
         with patch("burp_runtime.transport.request", side_effect=lambda method,url,*args,**kwargs: response(script if url == script_url else html, headers=[("Content-Type", "text/javascript" if url == script_url else "text/html")])) as network:
             # Pre-existing root response is reused by rendering, without a second request.
-            self.engine.execute(document_plan["id"])
+            saved = self.engine.execute(document_plan["id"])
             result = render(self.engine, [document_plan["id"], script_plan["id"]], settle_ms=100)
         self.assertEqual(network.call_count, 2)
         self.assertIn("resource executed", result["result"]["text"])
         self.assertEqual(len(result["run_ids"]), 2)
+        self.assertEqual(result["reused_run_ids"], [saved["id"]])
+        self.assertEqual(len(result["new_run_ids"]), 1)
 
 
 if __name__ == "__main__":

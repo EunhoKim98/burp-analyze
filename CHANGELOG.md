@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Recheck current scope, read rules and credential health before cached Obscura rendering; reject stale unexecuted plans before starting the browser.
+- Distinguish newly executed and reused browser run IDs, and collect forms with default actions without submitting them.
+- Accept expected 401/403 negative controls only with a stated basis and an explicit matching status check. Keep expired sessions and failed baselines invalid.
+- Stop follow-up experiments when the baseline requires authentication, including application-level failures inside HTTP 200 responses.
+- Add opt-in, loopback-only integration checks using real Obscura and a recording proxy fixed at `127.0.0.1:8888`: discovery/resumption to depth 3, cached reads, JS/history-linked controls and value-flow chains, refutation, expired-session stopping and no direct fallback.
+
 ## 2.6.0 — 2026-12-29
 
 - Add 100 source-reviewed investigation cases discovered through public X posts, with distinct repository revisions and checked post provenance.

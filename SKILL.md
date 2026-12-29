@@ -3,7 +3,7 @@ name: burp-analyze
 description: Investigate web/API vulnerability hypotheses from Burp evidence, JavaScript, HTTP history, and bounded rendered discovery. Local runtime for Codex and Claude Code.
 ---
 
-# burp-analyze v2.5 — Evidence-led investigation
+# burp-analyze — Evidence-led investigation
 
 ## Runtime location
 
@@ -88,6 +88,8 @@ Use `browser_render(plan_ids=[document_plan, resource_plan, ...])` when rendered
 
 The macOS sandbox denies browser outbound sockets. The Node/Playwright CDP collector asks a Python broker for each HTTP request. The broker matches the exact saved URL/method/body, then reuses a saved response or executes the plan through the fixed proxy. Unplanned requests are blocked and retained as leads. This DOM/JS collector does not establish Chromium behavior or victim-context exploitation. Sandbox/compatibility failures do not permit an unsandboxed fallback.
 
+Cached plans still need current scope/read-rule permission and non-expired credentials. `new_run_ids` and `reused_run_ids` distinguish actual requests from replayed evidence. A cached render does not establish current live session validity.
+
 ### Rendered crawl: maximum depth 3
 
 Use `browser_crawl` to discover rendered navigation after a valid seed baseline. Read the crawling procedure in `agents/agent-phase2-js.md`.
@@ -98,6 +100,7 @@ Use `browser_crawl` to discover rendered navigation after a valid seed baseline.
 - Review each pending page's read-only behavior. Within existing authorization, add a reasoned exact `read_rule` and use `plan_create` with the discovery's `parent_evidence_id`, an attached hypothesis, and `discovery_id`. A destination URL change is optional; the runtime can resolve it from the discovery without exposing private URL values.
 - The derived plan is limited to empty-body GET navigation from the parent, with no header/body/auth changes. It keeps original credential provenance and the parent hypothesis budget group. It does not fabricate a captured response.
 - Re-run with the seed and additional reviewed plans to expand the frontier. Previously saved responses can be reused if the current rules still permit them. Unexecuted plans must match the current configuration.
+- Within existing authorization, continue this review/plan/crawl loop while new evidence justifies progress. `frontier_pending` is unfinished work; inspect `resources_pending` for blocked resource leads. Record the reason for every unresolved frontier. Do not end an assessment merely because the first crawl returned pending discoveries.
 - Stop on expired sessions, invalid documents, redirects, errors, or budget/time/page limits. Never expand scope or reset budgets to reach depth 3.
 
 Default crawl limits are depth 3, 10 pages, and 60 seconds; supported maxima are 3, 20, and 120 respectively. Record pending candidates and gaps. A depth ceiling is not a claim that every reachable page was covered. Feed newly discovered endpoints back into JS/history investigation and hypotheses.
@@ -105,6 +108,8 @@ Default crawl limits are depth 3, 10 pages, and 60 seconds; supported maxima are
 ## 5. Assess hypotheses and chains
 
 `hypothesis_review` records `finding`, `evidence_run_ids`, `alternative_explanations`, and `limitations`. A `supported` assessment needs baseline/control/probe evidence and matching `proof_checks`, including probe/control checks and positive probe content. Check `run_id`, `kind`, and `value` against actual saved responses.
+
+An expected 401/403 control is valid only with a nonempty `negative_control_basis` and a matching `status_equals` proof check for that control. This exception does not validate an expired control or an authentication-failed baseline. A failed or authentication-required baseline stops follow-up experiments for that hypothesis.
 
 Security meaning remains the calling agent's assessment. Do not say runtime checks automatically prove it. `supported` does not automatically mean a reportable vulnerability: `security_property`, `security_impact`, `negative_control_basis`, and `impact_evidence_run_ids` are additionally required for reportable-vulnerability evaluation.
 

@@ -260,6 +260,8 @@ The installer downloads checksum-pinned Obscura 0.3.0 and installs playwright-co
 
 `browser_render` accepts saved document/resource plan IDs, with the entry document first. The browser's outbound sockets are blocked by the macOS sandbox. A Python broker fulfills planned requests through the fixed proxy and reuses saved results when available. Unplanned requests are blocked.
 
+Current scope, read rules and credential health are checked for cached plans too. Output separates `new_run_ids` from `reused_run_ids`; a cached render is evidence replay rather than a fresh session or reachability check. Forms, including forms with a default action, are collected without submission.
+
 This adapter collects rendering evidence. Page scripts can run inside the sandbox, but the interface does not expose arbitrary JS evaluation, clicks, or form submission. Rendering compatibility and blocked resources can limit observations. The browser adapter requires macOS; HTTP and static analysis operate separately.
 
 ### Rendered crawling to depth 3
@@ -487,5 +489,15 @@ python3 -m unittest discover -s tests -v
 ```
 
 Tests use synthetic traffic, mock transport, and sandboxed Obscura where installed. Tests that require the optional browser are skipped when unavailable. CI runs the portable test path. These checks do not measure real-target vulnerability detection rates or false-positive rates.
+
+For the real browser/transport integration path, first install the documented optional Obscura dependencies on Apple Silicon macOS and ensure port **8888 is unused**, then run:
+
+```sh
+BURP_RUNTIME_LOOPBACK_TEST=1 python3 -m unittest discover -s tests -p test_loopback_integration.py -v
+```
+
+This opt-in suite starts an owned loopback origin and a temporary recording proxy at `127.0.0.1:8888`. The proxy forwards only to that exact test origin and rejects other destinations. An existing listener is left untouched and causes the test to fail. Servers are stopped after testing. No assessment target is contacted.
+
+Checks cover dynamic anchor discovery, exact-rule review and resumption to depth 3, resource execution, cached replay, blocked external/action links, unsubmitted forms, JS/history-linked baseline/control/probe checks, observed-value chains, refutation, expired-session stopping and proxy-failure handling. These are scripted functional cases; they do not establish autonomous model reasoning quality or general false-positive rates. Set `BURP_RUNTIME_AUDIT_DIR` to a private directory to retain fixture request traces.
 
 See [SECURITY.md](SECURITY.md) for evidence handling and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for upstream components.

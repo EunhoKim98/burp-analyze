@@ -12,6 +12,8 @@ Every investigation family uses the hypothesis → execution → assessment work
 8. Preserve refutations, stopping reasons, and non-reportable clues. Avoid reruns without new evidence.
 9. Save observed evidence, assessments, control results, and next validation conditions rather than detailed private reasoning.
 
+A baseline that requires authentication stops further experiments for that hypothesis. A deliberately denied 401/403 control is different: provide its `negative_control_basis` and matching `status_equals` proof check. Expiration and proxy failures never qualify as an expected denial. HTTP status alone still cannot support the probe; require actual discriminating content and verified security meaning.
+
 ## Investigation families
 
 `file-access`, `sqli`, `xxe`, `xss`, `idor`, `auth`, `ssrf`, `redirect`, `cors`, `csrf`, `ssti`, `deserialization`, `business`, `graphql`, `secret`, `cache`, `header`, `rce`.

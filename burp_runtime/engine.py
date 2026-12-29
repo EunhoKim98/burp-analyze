@@ -284,8 +284,11 @@ class Engine:
             baseline_runs=[r for r in self.store.all('run') if r['hypothesis_id']==h['id'] and self.store.get('plan',r['plan_id'])['role']=='baseline']
             if baseline_runs:
                 last=max(baseline_runs,key=lambda r:r['created'])
-                if last.get('application_state') == 'proxy_error' or 'transport_error' in last or last.get('response',{}).get('status',0)>=500 or last.get('response',{}).get('status')==429 or last.get('response',{}).get('truncated'):
-                    raise PolicyError('Baseline failed or was truncated; do not continue probes/controls for this hypothesis')
+                if (last.get('application_state') in INVALID_BASELINE_STATES or 'transport_error' in last
+                        or last.get('response',{}).get('status',0)>=500
+                        or last.get('response',{}).get('status') in {401,403,429}
+                        or last.get('response',{}).get('truncated')):
+                    raise PolicyError('Baseline failed, requires authentication or was truncated; do not continue probes/controls for this hypothesis')
         cfg = self.store.config["limits"]
         endpoint = f"{plan['method']}:{origin(plan['url'])}{urlsplit(plan['url']).path}"
         with self.store.transaction():
@@ -364,13 +367,21 @@ class Engine:
                 raise PolicyError("Supported finding requires baseline, control and probe evidence")
             if any("response" not in r or r["response"]["truncated"] for r in runs):
                 raise PolicyError("Failed/truncated runs cannot support a finding")
-            if any(classify(r["response"]["status"],base64.b64decode(r["response"]["body_base64"])) in INVALID_BASELINE_STATES for r in runs):
-                raise PolicyError("Application-level authentication failure, even with HTTP 200, cannot support this finding")
-            controls = [r for r in runs if self.store.get("plan", r["plan_id"])["role"] in {"baseline", "control"}]
-            if any(not 200 <= r["response"]["status"] < 400 for r in controls):
-                raise PolicyError("Baseline and control must demonstrate a working application session")
             if not data.get("proof_checks"):
                 raise PolicyError("Supported finding requires explicit proof checks tied to runs")
+            for run in runs:
+                role = self.store.get("plan", run["plan_id"])["role"]
+                status = run["response"]["status"]
+                state = classify(status, base64.b64decode(run["response"]["body_base64"]))
+                basis = data.get("negative_control_basis")
+                expected_denial = (role == "control" and status in {401, 403}
+                                   and isinstance(basis, str) and bool(basis.strip())
+                                   and any(c.get("run_id") == run["id"] and c.get("kind") == "status_equals"
+                                           and c.get("value") == status for c in data["proof_checks"]))
+                if state in INVALID_BASELINE_STATES and not (expected_denial and state == "authentication_required"):
+                    raise PolicyError("Application-level authentication failure, even with HTTP 200, cannot support this finding")
+                if role in {"baseline", "control"} and not 200 <= status < 400 and not expected_denial:
+                    raise PolicyError("Baseline and control must demonstrate a working application session, or an explicitly checked 401/403 negative control")
             content_check = False
             probe_content_check = False
             checked_roles = set()

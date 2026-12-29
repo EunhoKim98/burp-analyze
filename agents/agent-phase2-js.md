@@ -41,6 +41,8 @@ The collector returns bounded HTML, body text, rendered anchors, form destinatio
 7. Re-run with the seed and additional reviewed plans to expand the frontier toward depth 3. Cached responses may be reused under currently permitted rules. Refresh any unexecuted plans invalidated by configuration changes.
 8. Stop on expiration, invalid documents, redirects, execution errors, or page/time/request limits. Feed discoveries back into JS/history investigation. Report pending depth/frontier and blocked paths rather than claiming full crawl coverage.
 
+Continue the authorized review/plan/crawl loop when `frontier_pending` contains a justified read-only next step. Inspect `resources_pending` separately; a blocked external or unknown-effect request is not permission to execute it. End only with an exhausted planned frontier or explicit stopping/unresolved reasons. Distinguish `new_run_ids` from `reused_run_ids`; replayed content does not prove a current session.
+
 Default limits: depth 3, 10 pages, 60 seconds. Maximum supported values: depth 3, 20 pages, 120 seconds. Rendered anchors are the navigation source; forms, clicks, and JS-only routes without links are not automatically explored.
 
 ## Gaps and reporting
