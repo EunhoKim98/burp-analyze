@@ -4,7 +4,7 @@
 
 A local skill and execution runtime for **Codex and Claude Code**. The agent reasons over captured evidence, follows related APIs and code paths, looks for counterexamples, and plans bounded validation. No separate model API key is required.
 
-**Version 2.2** · Python 3.12+ · Node.js/npm · Fixed target proxy: **`127.0.0.1:8888`**
+**Version 2.3** · Python 3.12+ · Node.js/npm · Fixed target proxy: **`127.0.0.1:8888`**
 
 ## How it works
 
@@ -232,7 +232,7 @@ Captured code is not executed by static analysis. Source-map paths are not opene
 
 Anonymous controls remove captured Cookie/Authorization headers. Credential-material equality does not establish an account's role or object ownership. Load-balancer cookie rotation does not imply a different user. HTTP `Date` is a recency hint rather than a capture timestamp.
 
-Application-level `SessionExpired` remains an authentication failure even with HTTP 200. Explicitly expired credentials are not retried. Failed or truncated baselines stop follow-up probes/controls for that hypothesis. Request failures still consume budget, and renaming a hypothesis does not reset its group budget.
+A recognized Burp connection-error page is classified as `proxy_error` even with HTTP 200. It stops validation/crawling without a direct fallback. Application-level `SessionExpired` remains an authentication failure even with HTTP 200. Explicitly expired credentials are not retried. Failed or truncated baselines stop follow-up probes/controls for that hypothesis. Request failures still consume budget, and renaming a hypothesis does not reset its group budget.
 
 ### Execution boundaries
 
@@ -260,9 +260,38 @@ The installer downloads checksum-pinned Obscura 0.3.0 and installs playwright-co
 
 This adapter collects rendering evidence. Page scripts can run inside the sandbox, but the interface does not expose arbitrary JS evaluation, clicks, or form submission. Rendering compatibility and blocked resources can limit observations. The browser adapter requires macOS; HTTP and static analysis operate separately.
 
+### Rendered crawling to depth 3
+
+```mermaid
+flowchart LR
+    S["Captured GET seed<br/>depth 0"] --> R["Obscura render<br/>saved plans and proxy broker"]
+    R --> L["Rendered anchors<br/>and endpoint leads"]
+    L --> P["Follow planned GET pages<br/>up to depth 3"]
+    L --> Q["Unplanned anchor<br/>pending discovery"]
+    Q --> A["Agent reviews read effect<br/>exact rule and derived plan"]
+    A --> P
+    P --> R
+    L --> H["Correlate JS and HTTP history<br/>new or revised hypotheses"]
+```
+
+`browser_crawl` uses breadth-first navigation with the seed at **depth 0**. It follows only supplied saved GET navigation plans at the same origin and within scope. Resource requests share the existing request budgets without increasing navigation depth.
+
+```json
+{
+  "plan_ids": ["p-seed", "p-resource", "p-reviewed-page"],
+  "max_depth": 3,
+  "max_pages": 10,
+  "max_seconds": 60
+}
+```
+
+Unknown anchors become saved `discovery` objects; forms and unplanned JS requests are recorded without being submitted/executed. After the agent reviews a page's read-only behavior, it can add an exact read rule and use `plan_create` with `discovery_id` and the discovery's parent evidence. The exact URL can be resolved privately by the runtime. The derived GET retains credential/evidence lineage, is labeled as derived rather than captured, and stays in the parent hypothesis budget group.
+
+Re-run with additional reviewed plans to expand the frontier. Cached responses can be reused if current rules still permit them. Discovery never automatically widens scope or authorizes state changes. Defaults are depth 3, 10 pages, and 60 seconds; maxima are depth 3, 20 pages, and 120 seconds. Expiration, errors, redirects, page/time/request limits, or unresolved prerequisites can stop the crawl earlier. Pending frontiers are reported; a depth limit is not complete coverage.
+
 ## CLI and MCP reference
 
-Both interfaces use the same engine, project state, and execution checks. The runtime exposes **24 tools**.
+Both interfaces use the same engine, project state, and execution checks. The runtime exposes **25 tools**.
 
 | Area | Tools |
 | --- | --- |
@@ -275,7 +304,7 @@ Both interfaces use the same engine, project state, and execution checks. The ru
 | Chains | `chain_propose`, `chain_create` |
 | Knowledge | `knowledge_search`, `knowledge_import` |
 | Reporting | `report_generate` |
-| Rendering | `browser_render` |
+| Rendering and discovery | `browser_render`, `browser_crawl` |
 
 Run the stdio MCP server:
 

@@ -57,10 +57,19 @@ try {
   if (!compatibility || await page.title() !== 'broker-selftest') throw new Error('Fetch fulfillment compatibility check failed');
   await page.goto(config.url, {waitUntil:'load',timeout:config.timeout_ms});
   await page.waitForTimeout(Math.min(config.settle_ms,2000));
+  const links = await page.locator('a[href], area[href]').evaluateAll(nodes => nodes.slice(0,500).map(n => ({url:n.href,text:(n.textContent || '').trim().slice(0,160)})));
+  const forms = await page.locator('form[action]').evaluateAll(nodes => nodes.slice(0,100).map(n => ({url:n.action,method:(n.method || 'GET').toUpperCase()})));
+  const fullHtml = await page.content();
+  const fullText = await page.locator('body').innerText();
   const result = {
+    links, forms,
+    links_truncated:await page.locator('a[href], area[href]').count() > 500,
+    forms_truncated:await page.locator('form[action]').count() > 100,
+    html_truncated:fullHtml.length > 200000,
+    text_truncated:fullText.length > 20000,
     url:page.url(),title:await page.title(),
-    html:(await page.content()).slice(0,200000),
-    text:(await page.locator('body').innerText()).slice(0,20000),
+    html:fullHtml.slice(0,200000),
+    text:fullText.slice(0,20000),
     requests, failed_requests:failedRequests, network_mode:'brokered_saved_plans_only',
     limitation:'Unplanned requests are aborted. Rendering in this engine is not Chromium reproduction.'
   };

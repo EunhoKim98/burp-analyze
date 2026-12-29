@@ -17,7 +17,7 @@ from .policy import PolicyError, canonical_url, scope_matches
 from .store import digest, dump
 
 
-SECRET_NAME = re.compile(r"(?:password|passwd|secret|token|authorization|cookie|api[_-]?key|credential|csrf)", re.I)
+SECRET_NAME = re.compile(r"(?:password|passwd|secret|token|authorization|cookie|api[_-]?key|credential|csrf|^auth$)", re.I)
 REDACT_TEXT = re.compile(r'''(["']?(?:password|passwd|secret|access_token|refresh_token|api_key)["']?\s*[:=]\s*)["']?[^\s,"';&<>]+''', re.I)
 
 

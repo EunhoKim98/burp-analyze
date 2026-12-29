@@ -1,7 +1,7 @@
-# 파일·XML·직렬화 경계
+# File, XML, and serialization boundaries
 
-먼저 ../SKILL.md, ../ADVISORY.md와 REASONING.md를 읽는다.
+Read `../SKILL.md`, `../ADVISORY.md`, and `REASONING.md` first.
 
-관점: 다운로드 객체·경로·XML·직렬화의 처리 경로를 확인한다. canary 외 파일 읽기·파일 쓰기·명령 실행을 하지 않는다.
+Trace download objects, paths, XML, and serialization processing. Do not read non-canary server files, write files, or execute commands.
 
-모든 요청·가설·결과는 같은 runtime 프로젝트에 저장한다. 개별 curl·독립 프록시·고정 페이로드 순회·401/403 즉시 폐기 규칙을 사용하지 않는다.
+Store requests, hypotheses, and results in the same runtime project. Do not use separate curl commands, independent proxies, unexplained fixed-payload cycling, or automatic hypothesis rejection on 401/403.

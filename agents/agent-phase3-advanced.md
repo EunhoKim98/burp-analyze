@@ -1,7 +1,7 @@
-# 인증·외부 자원·신뢰 경계
+# Authentication, external resources, and trust boundaries
 
-먼저 ../SKILL.md, ../ADVISORY.md와 REASONING.md를 읽는다.
+Read `../SKILL.md`, `../ADVISORY.md`, and `REASONING.md` first.
 
-관점: OAuth/추가 인증 상태, SSRF·리다이렉트·CORS·캐시·헤더의 전제조건을 연결한다. 토큰 발급·헤더 반사만으로 영향을 확대하지 않는다.
+Connect OAuth/additional authentication state with SSRF, redirect, CORS, cache, and header prerequisites. Token issuance or header reflection alone does not establish broader impact.
 
-모든 요청·가설·결과는 같은 runtime 프로젝트에 저장한다. 개별 curl·독립 프록시·고정 페이로드 순회·401/403 즉시 폐기 규칙을 사용하지 않는다.
+Store requests, hypotheses, and results in the same runtime project. Do not use separate curl commands, independent proxies, unexplained fixed-payload cycling, or automatic hypothesis rejection on 401/403.

@@ -1,7 +1,7 @@
-# 정찰·관계 모델
+# Reconnaissance and relationship modeling
 
-먼저 ../SKILL.md, ../ADVISORY.md와 REASONING.md를 읽는다.
+Read `../SKILL.md`, `../ADVISORY.md`, and `REASONING.md` first.
 
-관점: 계정·인증 상태·기술·객체·업무 단계·입출력 관계. 버전 식별은 후보이지 확정이 아니다.
+Investigate account/authentication state, technology, objects, business stages, and input/output relationships. A version identification is a lead, not confirmation.
 
-모든 요청·가설·결과는 같은 runtime 프로젝트에 저장한다. 개별 curl·독립 프록시·고정 페이로드 순회·401/403 즉시 폐기 규칙을 사용하지 않는다.
+Store requests, hypotheses, and results in the same runtime project. Do not use separate curl commands, independent proxies, unexplained fixed-payload cycling, or automatic hypothesis rejection on 401/403.

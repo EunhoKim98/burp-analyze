@@ -2,14 +2,21 @@
 from __future__ import annotations
 
 import json
+import html
 import re
 
 
 AUTH_FAILURE_STATES = {"session_expired", "authentication_required"}
+INVALID_BASELINE_STATES = AUTH_FAILURE_STATES | {"proxy_error"}
 
 
 def classify(status: int, body: bytes) -> str:
     text = body[:65536].decode("utf-8", errors="replace").strip()
+    decoded = html.unescape(text)
+    if (re.search(r"<title>\s*Burp Suite\s*</title>", decoded, re.I)
+            and re.search(r"<h[12][^>]*>\s*Error\s*</h[12]>", decoded, re.I)
+            and re.search(r"unknown\s+host|connection\s+refused|failed to connect|connection timed out|unable to connect|could not resolve", decoded, re.I)):
+        return "proxy_error"
     try:
         value = json.loads(text)
     except ValueError:

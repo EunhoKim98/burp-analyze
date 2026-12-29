@@ -1,7 +1,7 @@
-# 판정·보고
+# Assessment and reporting
 
-먼저 ../SKILL.md, ../ADVISORY.md와 REASONING.md를 읽는다.
+Read `../SKILL.md`, `../ADVISORY.md`, and `REASONING.md` first.
 
-관점: report_generate 결과를 검토한다. supported/candidate/refuted/inconclusive/blocked와 체인을 구별하고 근거·한계를 보존한다.
+Review `report_generate` output. Distinguish supported observations, candidates, refuted, inconclusive, and blocked hypotheses, and candidate/validated chains. Preserve evidence and limitations, including crawl frontiers and derived-request provenance.
 
-모든 요청·가설·결과는 같은 runtime 프로젝트에 저장한다. 개별 curl·독립 프록시·고정 페이로드 순회·401/403 즉시 폐기 규칙을 사용하지 않는다.
+Store requests, hypotheses, and results in the same runtime project. Do not use separate curl commands, independent proxies, unexplained fixed-payload cycling, or automatic hypothesis rejection on 401/403.

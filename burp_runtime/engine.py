@@ -14,7 +14,7 @@ from urllib.parse import urlsplit
 from . import PROXY_URL, evidence, knowledge, transport, bundles
 from .policy import PolicyError, canonical_url, check_request, origin
 from .store import Store, digest, dump, now
-from .response_state import classify, AUTH_FAILURE_STATES
+from .response_state import classify, AUTH_FAILURE_STATES, INVALID_BASELINE_STATES
 
 
 FAMILIES = {s[0] for s in knowledge.SEEDS}
@@ -46,6 +46,7 @@ class Engine:
                 "hypothesis_next_offset": 30 if len(hypotheses) > 30 else None,
                 "chains": [{k: c[k] for k in ["id", "title", "status"]} for c in self.store.all("chain")[:30]],
                 "source_coverage": self.store.all("coverage"),
+                "crawls": [{k:c[k] for k in ["id","status","pages_visited","pending_discoveries","stop_reason"]} for c in sorted(self.store.all("crawl"),key=lambda x:x["created"],reverse=True)[:3]],
                 "bundle_analyses": sorted(self.store.all("bundle_analysis"), key=lambda x:x["created"], reverse=True)[:3],
                 "credential_health": self.store.all("credential_health"),
                 "obscura_installed": bool(binary_path()),
@@ -82,9 +83,10 @@ class Engine:
         return {'items':items,'note':'Server Date is a recency hint, not capture time. Credential equality is not verified account/role identity. Do not cycle rejected credentials.'}
 
     def work_read(self, kind, object_id):
-        if kind not in {"hypothesis", "plan", "chain", "observation", "browser", "bundle_analysis"}:
-            raise PolicyError("Use evidence_read/run_read for evidence, or select hypothesis/plan/chain/observation/browser/bundle_analysis")
+        if kind not in {"hypothesis", "plan", "chain", "observation", "browser", "bundle_analysis", "crawl", "discovery"}:
+            raise PolicyError("Use evidence_read/run_read for evidence, or select hypothesis/plan/chain/observation/browser/bundle_analysis/crawl/discovery")
         obj = self.store.get(kind, object_id)
+        if kind == "discovery": obj = {**obj, "url": evidence.public_url(obj["url"])}
         return self.public_plan(obj) if kind == "plan" else evidence.redact(obj)
 
     def candidates(self, limit=30, offset=0):
@@ -193,8 +195,20 @@ class Engine:
         url = canonical_url(changes.get("url", row["url"]))
         if origin(url) != origin(row["url"]):
             raise PolicyError("Credentials and captured requests cannot move to another origin")
-        if urlsplit(url).path != urlsplit(row["url"]).path:
-            raise PolicyError("Use evidence captured at the destination endpoint for cross-endpoint tests")
+        discovery = None
+        if data.get("discovery_id"):
+            discovery = self.store.get("discovery", data["discovery_id"])
+            url = canonical_url(changes.get("url", discovery["url"]))
+            if discovery["parent_evidence_id"] != row["id"] or discovery["url"] != url:
+                raise PolicyError("Discovery does not match the parent evidence and exact destination URL")
+            if discovery.get("source") != "rendered_anchor" or not 1 <= discovery.get("depth", 0) <= 3:
+                raise PolicyError("Only depth 1..3 rendered anchors can derive navigation plans")
+            if row["method"] != "GET" or body or set(changes) - {"url"}:
+                raise PolicyError("Derived navigation permits only a GET URL change from an empty-body parent; no header/body/auth changes")
+            from .crawl import navigation_allowed
+            navigation_allowed(self.store.config, url, row["url"])
+        if urlsplit(url).path != urlsplit(row["url"]).path and not discovery:
+            raise PolicyError("Use evidence captured at the destination endpoint or a rendered-anchor discovery for navigation")
         excluded = {"host", "content-length", "transfer-encoding", "connection", "accept-encoding", "proxy-connection", "upgrade", "trailer", "te"}
         headers = {k: v for k, v in parsed["headers"].items() if k not in excluded}
         bound=self.store.traffic(h['credential_evidence_id']) if h.get('credential_evidence_id') else None
@@ -215,7 +229,7 @@ class Engine:
         if not isinstance(body, str):
             raise PolicyError("Body must be UTF-8 text")
         check_request(self.store.config, row["method"], url, headers, body)
-        if data["role"] == "baseline" and changes:
+        if data["role"] == "baseline" and changes and not discovery:
             raise PolicyError("Baseline must reproduce captured application request without mutations")
         obj = {k: data[k] for k in ["hypothesis_id", "evidence_id", "purpose", "expected_observation", "stop_condition", "effect", "role"]}
         obj.update(id="p-" + uuid.uuid4().hex[:12], method=row["method"], url=url, headers=headers, body=body,
@@ -223,6 +237,9 @@ class Engine:
                    credential_ref="anonymous" if changes.get("auth") == "anonymous" else evidence.credential_ref(self.store,headers,url),
                    credential_evidence_id=h.get('credential_evidence_id'),
                    request_key=digest(dump([h["budget_key"], row["method"], url, headers, body]).encode()), created=now())
+        if discovery:
+            obj.update(discovery_id=discovery["id"], parent_browser_id=discovery["parent_browser_id"],
+                       request_basis="derived_GET_navigation_not_original_captured_request")
         self.store.put("plan", obj["id"], obj)
         h["status"] = "ready"
         self.store.put("hypothesis", h["id"], h)
@@ -255,7 +272,7 @@ class Engine:
             baseline_runs=[r for r in self.store.all('run') if r['hypothesis_id']==h['id'] and self.store.get('plan',r['plan_id'])['role']=='baseline']
             if baseline_runs:
                 last=max(baseline_runs,key=lambda r:r['created'])
-                if 'transport_error' in last or last.get('response',{}).get('status',0)>=500 or last.get('response',{}).get('status')==429 or last.get('response',{}).get('truncated'):
+                if last.get('application_state') == 'proxy_error' or 'transport_error' in last or last.get('response',{}).get('status',0)>=500 or last.get('response',{}).get('status')==429 or last.get('response',{}).get('truncated'):
                     raise PolicyError('Baseline failed or was truncated; do not continue probes/controls for this hypothesis')
         cfg = self.store.config["limits"]
         endpoint = f"{plan['method']}:{origin(plan['url'])}{urlsplit(plan['url']).path}"
@@ -288,8 +305,9 @@ class Engine:
                                        ca_file=self.store.config.get("ca_file"))
             run["response"] = result
             run["application_state"] = classify(result["status"], base64.b64decode(result["body_base64"]))
-            bad = result["status"] >= 500 or result["status"] == 429 or result["truncated"]
-            run["observation"] = ("authentication_or_authorization_response" if result["status"] in {401, 403}
+            bad = run["application_state"] == "proxy_error" or result["status"] >= 500 or result["status"] == 429 or result["truncated"]
+            run["observation"] = ("proxy_failed_no_direct_fallback" if run["application_state"] == "proxy_error"
+                                  else "authentication_or_authorization_response" if result["status"] in {401, 403}
                                   else "redirect_not_followed" if 300 <= result["status"] < 400
                                   else "response_collected")
         except Exception as exc:
@@ -334,7 +352,7 @@ class Engine:
                 raise PolicyError("Supported finding requires baseline, control and probe evidence")
             if any("response" not in r or r["response"]["truncated"] for r in runs):
                 raise PolicyError("Failed/truncated runs cannot support a finding")
-            if any(classify(r["response"]["status"],base64.b64decode(r["response"]["body_base64"])) in AUTH_FAILURE_STATES for r in runs):
+            if any(classify(r["response"]["status"],base64.b64decode(r["response"]["body_base64"])) in INVALID_BASELINE_STATES for r in runs):
                 raise PolicyError("Application-level authentication failure, even with HTTP 200, cannot support this finding")
             controls = [r for r in runs if self.store.get("plan", r["plan_id"])["role"] in {"baseline", "control"}]
             if any(not 200 <= r["response"]["status"] < 400 for r in controls):
@@ -478,6 +496,14 @@ class Engine:
                 lines += ["WARNING: evidence changed after bundle analysis or scope changed. Re-run bundle_analyze before claiming current bundle coverage.", ""]
         else:
             lines += ["Not performed. Run bundle_analyze and review paged results; absence of an index is not a clean bundle assessment.", ""]
+        crawls = sorted(self.store.all("crawl"), key=lambda x:x["created"], reverse=True)
+        lines += ["## Rendered crawl discovery", ""]
+        if crawls:
+            c=crawls[0]
+            lines += [json.dumps({k:c.get(k) for k in ["id","max_depth","pages_visited","pages_validated","pending_discoveries","status","stop_reason","limitations"]},ensure_ascii=False,indent=2), "",
+                      "Depth 0 is the seed. Discovered endpoints are candidates, not vulnerability findings or permission to execute them.", ""]
+        else:
+            lines += ["Not performed. Static bundle analysis does not establish rendered crawl coverage.", ""]
         path = self.store.root / "report.md"
         path.write_text(evidence.redact("\n".join(lines)), encoding="utf-8")
         path.chmod(0o600)
@@ -485,6 +511,7 @@ class Engine:
 
     def call(self, tool, args):
         from .browser import render
+        from .crawl import crawl
         from .policy import validate_config
         self.store.config = validate_config(json.loads((self.store.root / "project.json").read_text(encoding="utf-8")))
         dispatch = {
@@ -512,6 +539,7 @@ class Engine:
             "chain_propose": lambda: self.propose_chain(args["chain"]),
             "report_generate": lambda: self.report(),
             "browser_render": lambda: render(self, **args),
+            "browser_crawl": lambda: crawl(self, **args),
         }
         if tool not in dispatch:
             raise PolicyError("Unknown tool")

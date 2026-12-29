@@ -436,7 +436,7 @@ class RuntimeCase(unittest.TestCase):
         replies = [json.loads(x) for x in out.getvalue().splitlines()]
         self.assertEqual(len(replies), 4)
         self.assertEqual(replies[0]["result"]["protocolVersion"], "2025-03-26")
-        self.assertEqual(len(replies[1]["result"]["tools"]), 24)
+        self.assertEqual(len(replies[1]["result"]["tools"]), 25)
         self.assertFalse(replies[2]["result"]["isError"])
         self.assertTrue(replies[3]["result"]["isError"])
 

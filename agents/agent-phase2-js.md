@@ -1,28 +1,52 @@
-# JavaScript·번들 분석
+# JavaScript, bundle, and rendered discovery investigation
 
-먼저 ../SKILL.md, ../ADVISORY.md와 REASONING.md를 읽는다. 캡처를 수입한 뒤 이 단계를 기본 수행한다.
+Read `../SKILL.md`, `../ADVISORY.md`, and `REASONING.md` first. Run the static stage by default after importing a capture. Use rendering/crawling when it adds relevant evidence and prerequisites hold.
 
-## 인덱스 만들기
+## Build the static index
 
-1. `bundle_analyze`를 호출한다. 대상 요청 없이 캡처된 JS/ESM, HTML inline script, source-map JSON, inline data map, sourcesContent를 분석한다. Webpack/Browserify wrapper 추정, 정적/동적 import, API 호출, HTML/code sink, 지역 정의 참조를 만든다.
-2. 반환된 analysis id를 보존하고 `work_read(kind=bundle_analysis)` 또는 `project_status`에서 재개한다. 새 증거를 수입하면 다시 인덱스한다. 순번은 캡처 시간으로 사용하지 않는다.
-3. `bundle_search`의 asset/module/dependency/asset_reference/map을 next_offset 끝까지 읽어 모듈·청크·소스맵의 누락을 파악한다. vendor_path_hint는 우선순위 단서이며 안전성 판정이 아니다. 같은 URL의 다른 본문과 자격증명 변형을 폐기하지 않는다.
-4. 생성 코드와 sourcesContent를 `bundle_read`로 읽는다. offset은 Unicode code point, AST/source-map column은 UTF-16이다. map의 original_location은 segment 기준 위치 힌트이며 정확한 토큰 연결 보장은 아니다. source-map이 없어도 생성 코드를 계속 검토한다.
+1. Call `bundle_analyze`. Without target requests, it indexes captured JS/ESM, HTML inline scripts, map JSON, inline data maps, and `sourcesContent`. It provides wrapper/module hints, imports/requires, API calls, HTML/code sinks, and local definition references.
+2. Retain the analysis ID. Resume through `work_read(kind=bundle_analysis)` or `project_status`. Refresh after importing new evidence. Record order is not capture time.
+3. Page asset/module/dependency/asset_reference/map results through the final `next_offset`. Identify missing modules/chunks/maps. `vendor_path_hint` supports prioritization, not a safety assessment. Preserve same-URL body and credential variants.
+4. Read generated code and embedded originals using `bundle_read`. Offsets use Unicode code points; AST/map columns use UTF-16. `original_location` is a mapping-segment hint, not exact token proof. Continue reading generated code if no map exists.
 
-## 후보를 중심으로 조사하기
+## Investigate candidates, not just files
 
-HTTP 1차 가설의 endpoint·파라미터·응답 필드에서 관련 모듈을 찾아 시작한다. 넓은 인덱스는 놓친 경로를 찾는 보조 수단이다. 각 후보에 최초 HTTP/JS 증거, history 변형, 새 연결, 반례/막힌 전제, 판정 변화를 남긴다. JS에서 새 경로가 나오면 history의 실제 요청/응답에 역연결해 새로운 가설로 검토한다. 파일 목록·sink 개수만으로 분석을 끝내지 않는다.
+Start from an HTTP hypothesis's endpoint, parameter, or response field and locate relevant modules. Use the broad index to discover missed relationships. For each candidate, record initial HTTP/JS evidence, history variants, new links, counterexamples/missing prerequisites, and assessment changes.
 
-## 코드와 Burp 기록 연결
+If code reveals another path, correlate it with actual HTTP history and consider a new hypothesis. File inventories and sink counts do not complete an investigation.
 
-- endpoint 항목의 URL/메서드·matched_traffic_evidence_ids를 원본 요청과 비교한다. 정적 문자열, 상대 경로 추정, 실제 관찰된 요청을 구분한다. 프런트엔드 route는 서버 API가 아니다. computed URL, 환경별 base URL, chunk table은 원문에서 추가로 확인한다.
-- sink 항목의 argument_reads/via/definition은 검토할 지역 정의 참조다. source→변환/인코딩→sink를 실제 함수/호출 경로로 연결하고 `.text/.val`, escaping, textarea 등 반례를 함께 확인한다. 단순 sink 수를 취약점 건수로 세지 않는다.
-- URL/객체 ID를 얻은 앞 API가 다음 API의 실제 전제조건을 충족하는지, 계정·역할·객체 소유·업무 상태가 같은지 검토한다. observation_record에 observed/inferred를 나눠 저장한다. 가설 evidence_ids에는 source 항목이 가리키는 **원본 HTTP evidence ID**를 사용하고 source id/offset은 관찰 설명에 덧붙인다.
-- 번들에만 있는 endpoint는 서버 존재·허용 권한·읽기 효과의 증거가 아니다. script_src/import/sourceMappingURL도 요청 허가가 아니다. 누락 자원은 우선 미확인으로 남긴다. 추가 읽기는 그 자원의 원본 증거·read rule·저장된 plan이 마련된 경우에만 같은 프록시/누적 예산으로 실행한다. 별도 fetch/curl/npm으로 대상 파일을 가져오지 않는다.
-- 비밀처럼 보이는 문자열은 로컬에서 가려 검토하며 실제 비밀/권한인지 추정하지 않는다. 발견한 자격증명을 임의 서비스에서 사용하지 않는다.
+## Connect code and HTTP evidence
 
-## 누락과 보고
+- Compare endpoint URLs/methods and `matched_traffic_evidence_ids` with original requests. Separate literals, relative-path guesses, and observed requests. A frontend route is not a server API. Review computed URLs, environment base URLs, and chunk tables in the original source.
+- Treat sink `argument_reads`/`via`/`definition` as local references for review. Verify the actual function/call path from source through transformation/encoding to sink. Consider `.text()`/`.val()`, escaping, and textarea contexts as counterexamples. Do not count sinks as vulnerabilities.
+- Check whether values from one API satisfy another API's actual prerequisites, with matching account, role, ownership, and business state. Save `observed`/`inferred` relationships with `observation_record`.
+- Hypothesis `evidence_ids` use the source record's **original HTTP evidence IDs**. Add source ID/offset details to observations.
+- An endpoint seen only in a bundle does not establish existence, authorization, or a read-only effect. script_src/import/sourceMappingURL references are not request permission. Keep missing resources unresolved unless appropriate evidence, rules, and saved plans authorize a read. Do not fetch target files through separate fetch/curl/npm commands.
+- Review secret-like strings privately with masking; do not assume they are real secrets or demonstrate authority. Do not use discovered credentials at arbitrary services.
 
-전체 파일을 구간 읽기로 검토하고 첫 2000줄·첫 200건에서 끝내지 않는다. 자동 인덱스는 파일당 기본 16 MiB·합계 128 MiB·source 2000개·item 100000개까지이며 제외/timeout/parse error를 명시한다. 더 큰 범위가 필요하면 알려진 제한 안에서 재실행하거나 미검토 이유를 남긴다. 원문 BLOB는 유지한다.
+## How Obscura is connected
 
-JavaScript는 Acorn, JSX/TypeScript 등은 Babel ESTree로 정적으로 파싱한다. CSS/SCSS는 비 JavaScript 원문으로 보존한다. 지원하지 않는 문법·indexed source map·지원하지 않는 압축·동적 런타임 청크는 별도 검토가 필요하다. strict parse 실패나 map 부재를 안전 판정으로 바꾸지 않는다. 코드를 import/eval/실행하거나 source-map 경로를 로컬 파일로 열지 않는다. 보고서에 조사한 앱/라이브러리 파일, 생성/원문 근거, 누락 청크, 인코딩·인증·쓰기 효과로 막힌 경로를 남긴다.
+`browser_render` and `browser_crawl` start checksum-pinned Obscura 0.3.0 under the macOS outbound-network sandbox. A Node collector uses playwright-core over CDP. HTTP requests are fulfilled or aborted by a Python saved-plan broker; actual reads use the fixed proxy and normal engine checks. Cached saved responses can be reused.
+
+The collector returns bounded HTML, body text, rendered anchors, form destinations, request/failure records, and truncation flags. Page JS may run in the sandbox. Caller-supplied JS, clicks, and form submission are not exposed. Static AST parsing remains a separate Acorn/Babel path. Obscura observations do not establish Chromium/victim-context exploit behavior.
+
+## Crawl up to depth 3
+
+1. Select a valid captured GET seed and one credential context. Create its normal saved plan and necessary reviewed resource plans. A GET method alone does not prove read-only behavior.
+2. Call `browser_crawl` with the seed plan first, `max_depth=3`, and bounded pages/time. The seed is depth 0. Assets consume request budgets without increasing navigation depth.
+3. Review the returned pages, pending `discoveries`, unplanned requests, and form destinations. Only planned same-origin/in-scope GET navigation is followed. Loops and fragments are deduplicated; distinct queries remain distinct.
+4. For a pending anchor, read `work_read(kind=discovery, object_id=...)`. Use the parent evidence and rendered context to assess read-only behavior. Keep state-changing, out-of-scope, unknown-effect, and form-driven paths blocked or unresolved.
+5. Within the existing authorization, add an exact read rule with a concrete reason. Attach the discovery's `parent_evidence_id` to a hypothesis, then use `plan_create` with `discovery_id`. The runtime can privately resolve the exact destination; do not alter body, headers, authentication, or origin.
+6. A derived GET plan records its rendered parent and original credential provenance and is labeled as derived navigation rather than a captured request. It stays in the parent hypothesis budget group. Do not rename hypotheses to reset budgets.
+7. Re-run with the seed and additional reviewed plans to expand the frontier toward depth 3. Cached responses may be reused under currently permitted rules. Refresh any unexecuted plans invalidated by configuration changes.
+8. Stop on expiration, invalid documents, redirects, execution errors, or page/time/request limits. Feed discoveries back into JS/history investigation. Report pending depth/frontier and blocked paths rather than claiming full crawl coverage.
+
+Default limits: depth 3, 10 pages, 60 seconds. Maximum supported values: depth 3, 20 pages, 120 seconds. Rendered anchors are the navigation source; forms, clicks, and JS-only routes without links are not automatically explored.
+
+## Gaps and reporting
+
+Read complete relevant files in pages rather than stopping at 2,000 lines or 200 records. Default static limits are 16 MiB per source, 128 MiB total, 2,000 sources, and 100,000 items. Record exclusions, timeouts, and parse errors. Re-run within supported limits or document the gap; preserve original BLOBs.
+
+Acorn parses JS; Babel ESTree handles JSX/TypeScript and supported additional syntax. CSS/SCSS originals are preserved as non-JS. Unsupported syntax, indexed maps, unsupported compression, and runtime-generated chunks need additional review. A strict parse failure or missing map is not a clean result.
+
+Do not import/eval/execute captured code during static analysis or open source-map paths as local files. State which app/library sources were reviewed, generated/original locations, missing chunks, and paths blocked by encoding, authentication, effect, or crawl constraints.

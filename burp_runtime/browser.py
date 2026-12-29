@@ -29,7 +29,7 @@ def binary_path():
     return path if path.is_file() else None
 
 
-def render(engine, plan_ids, settle_ms=500):
+def render(engine, plan_ids, settle_ms=500, time_budget_seconds=None):
     if sys.platform != "darwin" or not shutil.which("sandbox-exec"):
         raise PolicyError("Browser rendering requires the tested macOS outbound-network sandbox; HTTP runtime remains available")
     if not binary_path() or not shutil.which("node"):
@@ -51,6 +51,8 @@ def render(engine, plan_ids, settle_ms=500):
     used, blocked = [], []
     cache = {r["plan_id"]: r for r in engine.store.all("run") if "response" in r and r["plan_id"] in plan_ids}
     deadline = time.monotonic() + min(120, engine.store.config["limits"]["timeout_seconds"] * len(plans) + 15)
+    if time_budget_seconds is not None:
+        deadline = min(deadline, time.monotonic() + max(.1, float(time_budget_seconds)))
     with tempfile.TemporaryDirectory(prefix="burp-obscura-") as temp:
         ready = Path(temp) / "ready.json"
         child = subprocess.Popen(["sandbox-exec", "-p", "(version 1)(allow default)(deny network-outbound)",

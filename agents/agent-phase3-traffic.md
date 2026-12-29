@@ -1,7 +1,7 @@
-# 트래픽·주입·인가
+# Traffic, injection, and authorization
 
-먼저 ../SKILL.md, ../ADVISORY.md와 REASONING.md를 읽는다.
+Read `../SKILL.md`, `../ADVISORY.md`, and `REASONING.md` first.
 
-관점: 기준선·대조군·소유 관계를 확인한다. SQLi·XSS·인가 가설을 관찰 조건에서 도출한다. 200·응답 크기만으로 확정하지 않는다.
+Establish baselines, controls, and ownership relationships. Derive SQLi, XSS, and authorization hypotheses from observed conditions. HTTP 200 or response size alone cannot confirm a finding.
 
-모든 요청·가설·결과는 같은 runtime 프로젝트에 저장한다. 개별 curl·독립 프록시·고정 페이로드 순회·401/403 즉시 폐기 규칙을 사용하지 않는다.
+Store requests, hypotheses, and results in the same runtime project. Do not use separate curl commands, independent proxies, unexplained fixed-payload cycling, or automatic hypothesis rejection on 401/403.
