@@ -16,9 +16,11 @@ Every investigation family uses the hypothesis → execution → assessment work
 
 `file-access`, `sqli`, `xxe`, `xss`, `idor`, `auth`, `ssrf`, `redirect`, `cors`, `csrf`, `ssti`, `deserialization`, `business`, `graphql`, `secret`, `cache`, `header`, `rce`.
 
-Use `knowledge_search` pattern entries for prerequisites, proof requirements, and refutations. Also search the project SQLite catalog by observed product, feature and family for relevant CVEs. Follow search pagination and use `knowledge_read` for affected branch data, provenance and reference pages. Retrieve only relevant cases rather than enumerating the entire PoC catalog.
+HTTP and bundle tools attach relevant source-analyzed cases automatically in `knowledge`. Read the mechanism, prerequisites, refutations and source evidence together. Literal technical matches retrieve references; they do not establish target applicability or impact. Use `knowledge_search` for additional analyzed cases and `knowledge_read` for source anchors.
 
-A PoC index supplies unverified repository links, not validated exploit logic. Check the actual product/configuration/input path against original evidence. Record refutations or missing prerequisites. An explicit `knowledge_sync` can collect fixed-provider public JSON metadata; it never downloads source code or executes PoCs and does not authorize target requests. Record reference assessments through `knowledge_reference_review`; metadata/content review is separate from target verification. Shared interfaces do not authorize every family's active effects. Mark validation outside the allowed effects as unresolved.
+To add useful material, opt into metadata candidates, select source files from a saved reference, read them as data, and record a concise structured analysis through `knowledge_analysis_record`. The current Codex/Claude agent supplies semantic analysis. Separate observed code from inferred conditions; require line/hash provenance for mechanism, prerequisites and refutations. Exclude remediation, upgrade instructions, repository popularity, repeated generic advice and payload dumps. Reject sources that do not isolate the claimed behavior.
+
+Source collection never executes PoCs or authorizes target networking. Keep family effects, scope and budgets unchanged. Preserve a static-only or unresolved assessment when the published demonstration requires excluded effects.
 
 ## Boundaries to check before proposing bypasses
 

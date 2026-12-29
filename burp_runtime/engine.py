@@ -11,7 +11,7 @@ import email.utils
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from . import PROXY_URL, evidence, knowledge, transport, bundles
+from . import PROXY_URL, evidence, knowledge, transport, bundles, knowledge_content
 from .policy import PolicyError, canonical_url, check_request, origin
 from .store import Store, digest, dump, now
 from .response_state import classify, AUTH_FAILURE_STATES, INVALID_BASELINE_STATES
@@ -103,10 +103,21 @@ class Engine:
                 signals = [s for s in pattern.get("signals", []) if s.lower() in text]
                 if signals:
                     matches.append({"knowledge_id": pattern["id"], "family": pattern["family"], "signals": signals})
-            if matches:
-                items.append({"evidence": row, "matches": matches, "status": "candidate",
+            references=knowledge_content.for_traffic(self.store,row['id'])
+            if matches or references['items']:
+                items.append({"evidence": row, "matches": matches, "knowledge": references, "status": "candidate",
                               "note": "Keyword triage only; no vulnerability is confirmed."})
         return {"items": items, "next_offset": page["next_offset"]}
+
+    def evidence_search(self, **args):
+        result=evidence.search(self.store,**args)
+        for item in result['items']:item['knowledge']=knowledge_content.for_traffic(self.store,item['id'])
+        return result
+
+    def evidence_read(self, **args):
+        result=evidence.read(self.store,**args)
+        result['knowledge']=knowledge_content.for_traffic(self.store,args['evidence_id'])
+        return result
 
     def hypothesize(self, data):
         required(data, ["family", "title", "evidence_ids", "prerequisites", "expected_observation", "counterexample", "stop_conditions"])
@@ -523,8 +534,8 @@ class Engine:
             "session_candidates": lambda: self.session_candidates(**args),
             "work_read": lambda: self.work_read(**args),
             "evidence_ingest": lambda: evidence.ingest(self.store, **args),
-            "evidence_search": lambda: evidence.search(self.store, **args),
-            "evidence_read": lambda: evidence.read(self.store, **args),
+            "evidence_search": lambda: self.evidence_search(**args),
+            "evidence_read": lambda: self.evidence_read(**args),
             "candidate_list": lambda: self.candidates(**args),
             "bundle_analyze": lambda: bundles.analyze(self.store, **args),
             "bundle_search": lambda: bundles.search(self.store, **args),
@@ -534,6 +545,9 @@ class Engine:
             "knowledge_search": lambda: knowledge.search(self.store, **args),
             "knowledge_import": lambda: knowledge.add(self.store, args["entry"]),
             "knowledge_status": lambda: knowledge.status(self.store),
+            "knowledge_source_fetch": lambda: knowledge_content.source_fetch(self.store, **args),
+            "knowledge_source_read": lambda: knowledge_content.source_read(self.store, **args),
+            "knowledge_analysis_record": lambda: knowledge_content.analysis_record(self.store, args["analysis"]),
             "knowledge_read": lambda: knowledge.read(self.store, **args),
             "knowledge_sync": lambda: knowledge.sync(self.store, **args),
             "knowledge_reference_review": lambda: knowledge.review_reference(self.store, **args),

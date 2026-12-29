@@ -13,7 +13,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import unquote_to_bytes, urljoin, urlsplit, urlunsplit
 
-from . import evidence, __version__
+from . import evidence, __version__, knowledge_content
 from .policy import PolicyError, canonical_url, scope_matches
 from .store import digest, dump, now
 
@@ -298,6 +298,7 @@ def analyze(store, max_asset_bytes=MAX_BODY, max_total_bytes=MAX_TOTAL):
     for asset in assets.values():manifest.append([asset['url'],asset['body_sha256'],asset['status'],sorted(asset['evidence_ids'])])
     complete=not limits_hit and all(s.get('analysis_status','parsed') in {'parsed','non_javascript_source'} for s in sources.values() if s['origin_kind'] in {'captured_javascript','inline_script','sources_content'})
     summary={'id':analysis_id,'created':now(),'runtime_version':__version__,'scanner_sha256':digest((ROOT/'analysis/scan.mjs').read_bytes()),'parser_versions':sorted({s.get('parser','')+'@'+s.get('parser_version','') for s in sources.values() if s.get('parser')}),'analysis_type':'offline_ast_and_source_maps','counts':counts,'captured_asset_variants':len(assets),'source_count':len(sources),'source_origin_counts':dict(collections.Counter(s['origin_kind'] for s in sources.values())),'parser_status_counts':dict(collections.Counter(s.get('analysis_status','not_javascript') for s in sources.values())),'asset_status_counts':dict(collections.Counter(a['analysis_status'] for a in assets.values())),'uncaptured_asset_references':sum(x['kind']=='asset_reference' and x.get('captured') is False for x in items),'unavailable_embedded_sources':sum(s.get('missing_sources',0) for s in sources.values() if s['origin_kind'] in {'captured_map','inline_map'}),'analyzed_utf8_bytes':total,'manifest_sha256':digest(dump(manifest).encode()),'scope_sha256':digest(dump(store.config['scope']).encode()),'input_traffic_records':store.db.execute('SELECT count(*) FROM traffic').fetchone()[0],'offline_index_complete_within_limits':complete,'limits_hit':sorted(limits_hit),'limits':{'max_asset_bytes':max_asset_bytes,'max_total_bytes':max_total_bytes,'max_sources':MAX_SOURCES,'max_items':MAX_ITEMS},'limitations':sorted(set(limitations+['Index completeness is not complete Burp recovery, full application coverage, taint proof, or a confirmed vulnerability.','No code, source-map path or sourceURL was executed/opened; missing references were not fetched.','Source-map locations and wrapper/module detection are hints requiring original-code review.','Relative request URLs are document-base-dependent and not automatically linked to captured traffic.','A strict parse error, unsupported map/encoding, timeout or budget exclusion is uncovered analysis, not a clean result.','Absent chunks, runtime-generated URLs and sources without embedded content remain unexamined.']))}
+    summary['knowledge']=knowledge_content.for_bundle(store,analysis_id,directory,sources)
     payload={'summary':summary,'sources':sources,'items':items}
     target=directory/'index.json';target.write_text(dump(payload),encoding='utf-8');target.chmod(0o600)
     store.put('bundle_analysis',analysis_id,summary);store.audit('bundle_analyzed',{'id':analysis_id,'source_count':len(sources),'network_requests':0})
@@ -314,7 +315,9 @@ def search(store, analysis_id, query='', kind=None, limit=30, offset=0):
     if kind is not None and kind not in KINDS:raise PolicyError('Invalid bundle item kind')
     if not isinstance(query,str) or isinstance(limit,bool) or isinstance(offset,bool) or not isinstance(limit,int) or not isinstance(offset,int) or not 1<=limit<=100 or offset<0:raise PolicyError('Invalid bundle search parameters')
     data=_load(store,analysis_id);matches=[x for x in data['items'] if (kind is None or x['kind']==kind) and query.lower() in dump(x).lower()]
-    return evidence.redact({'analysis_id':analysis_id,'items':matches[offset:offset+limit],'total_matches':len(matches),'next_offset':offset+limit if len(matches)>offset+limit else None})
+    page=matches[offset:offset+limit]
+    hints=knowledge_content.bundle_sources(store,analysis_id,store.root/'bundle-analysis'/analysis_id,data['sources'],[x['source_id'] for x in page if x.get('source_id')])
+    return evidence.redact({'knowledge':hints,'analysis_id':analysis_id,'items':page,'total_matches':len(matches),'next_offset':offset+limit if len(matches)>offset+limit else None})
 
 
 def read(store, analysis_id, source_id, offset=0, limit=8000):
@@ -324,4 +327,4 @@ def read(store, analysis_id, source_id, offset=0, limit=8000):
     if meta is None:raise PolicyError('Source not in this bundle analysis')
     body=(store.root/'bundle-analysis'/analysis_id/(source_id+'.txt')).read_text(encoding='utf-8')
     before=body[:offset];line=before.count('\n')+1;column=len(before.rsplit('\n',1)[-1]);view=evidence.redact(body[offset:offset+limit])
-    return {'analysis_id':analysis_id,'source':evidence.redact(meta),'offset':offset,'line':line,'column_codepoints':column,'coordinate_note':'offsets use Unicode code points; AST/source-map columns use UTF-16 code units. Inline locations are relative to script, not HTML.','text':view,'next_offset':offset+limit if len(body)>offset+limit else None}
+    return {'knowledge':knowledge_content.bundle_sources(store,analysis_id,store.root/'bundle-analysis'/analysis_id,data['sources'],[source_id]),'analysis_id':analysis_id,'source':evidence.redact(meta),'offset':offset,'line':line,'column_codepoints':column,'coordinate_note':'offsets use Unicode code points; AST/source-map columns use UTF-16 code units. Inline locations are relative to script, not HTML.','text':view,'next_offset':offset+limit if len(body)>offset+limit else None}

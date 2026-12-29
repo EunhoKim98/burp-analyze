@@ -44,6 +44,7 @@ def fetch(store,provider,cve_id,offline=False,opener=None):
             if len(body)>MAX_BYTES:raise PolicyError('Knowledge provider response exceeds 8 MiB')
             etag=response.headers.get('ETag');modified=response.headers.get('Last-Modified')
     except HTTPError as exc:
+        exc.close()
         if exc.code==304 and row:
             return json.loads(row['body_json']),{'source_url':url,'body_sha256':row['body_sha256'],'retrieved_at':row['fetched_at'],'cache':'not_modified'}
         if exc.code==404 and provider=='poc_index':return [],{'source_url':url,'cache':'not_found','retrieved_at':now()}
@@ -74,7 +75,6 @@ def record_entry(record,origin):
     meta=record['cveMetadata'];ident=meta['cveId'];cna=record.get('containers',{}).get('cna',{})
     affected=cna.get('affected',[])
     products=[{'vendor':str(p.get('vendor','')),'product':str(p.get('product','')),'versions':p.get('versions',[]),'defaultStatus':p.get('defaultStatus','unknown')} for p in affected if isinstance(p,dict)]
-    descriptions=[d.get('value','') for d in cna.get('descriptions',[]) if d.get('lang','').startswith('en')]
     title=cna.get('title') or ident+' — '+', '.join(dict.fromkeys(p['product'] for p in products))[:250]
     sources=[origin['source_url']];refs=[]
     containers=[cna]+record.get('containers',{}).get('adp',[])
@@ -91,7 +91,7 @@ def record_entry(record,origin):
         'proof':['Establish the security property with a working baseline, a discriminating control and permitted response-visible evidence; a public PoC claim is not proof.'],
         'refutations':['Exclude a different product, fixed/backported build, unreachable feature, ordinary error/reflection, or missing exploit prerequisite.'],
         'affected':products,'publication_state':meta.get('state','UNKNOWN'),'record_date_updated':meta.get('dateUpdated'),
-        'upstream_description':'\n'.join(descriptions),'sources':sources[:1000],'poc_references':refs[:1000],
+        'sources':sources[:1000],'poc_references':refs[:1000],
         'license':'Project-authored conditions; CVE metadata: '+TERMS+'; linked repositories retain their own terms',
         'review_status':'unreviewed','editorial_reviewed':False,'verified_exploit':False,
         'classification_status':'inferred_from_cwe' if infer_family(cna)!='unclassified' else 'unclassified',
@@ -108,12 +108,11 @@ def index_refs(rows,origin,limit):
         if not url.startswith('https://github.com/'):continue
         result[url]={'url':url,'relation':'poc_candidate','provider':'nomi-sec/PoC-in-GitHub',
             'review_status':'unreviewed','license':'Unknown repository license; URL metadata only; source code not copied',
-            'repository':str(row.get('full_name',''))[:300],'stars':row.get('stargazers_count'),
-            'repository_updated_at':row.get('updated_at'),'repository_pushed_at':row.get('pushed_at'),**origin}
+            'repository':str(row.get('full_name',''))[:300],**origin}
     return [result[url] for url in sorted(result)[:limit]],len(result)
 
 
-def sync(store,cve_ids,include_poc=True,offline=False,max_poc_refs=100):
+def sync(store,cve_ids,include_poc=False,offline=False,max_poc_refs=10):
     if not isinstance(cve_ids,list) or not 1<=len(cve_ids)<=50:raise PolicyError('Sync accepts 1 to 50 explicit CVE IDs')
     for ident in cve_ids:provider_url('cve',ident)
     if not isinstance(include_poc,bool) or not isinstance(offline,bool) or isinstance(max_poc_refs,bool) or not isinstance(max_poc_refs,int) or not 1<=max_poc_refs<=1000:raise PolicyError('Invalid knowledge sync limits')
@@ -133,7 +132,7 @@ def sync(store,cve_ids,include_poc=True,offline=False,max_poc_refs=100):
                         item.update(poc_index_total=total,poc_index_selected=len(refs),poc_index_truncated=total>len(refs),poc_cache=poc_origin['cache'])
                     except Exception as exc:item['poc_error']=str(exc)[:300]
                 catalog.upsert(entry,source='cve',preserve_editorial=True)
-                item.update(status='partial' if 'poc_error' in item else 'synced',cve_cache=origin['cache'])
+                item.update(status='partial' if 'poc_error' in item else 'synced',cve_cache=origin['cache'],source_analysis_required=not bool(store.db.execute('SELECT 1 FROM knowledge_case_analysis WHERE entry_id=?',(cve_id,)).fetchone()))
             except Exception as exc:item.update(status='error',error=str(exc)[:300])
             items.append(item)
             if not offline:time.sleep(.2)

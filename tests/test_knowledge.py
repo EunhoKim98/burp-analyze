@@ -43,13 +43,14 @@ class CatalogCase(unittest.TestCase):
         initialize(self.root,{'proxy':PROXY_URL,'scope':['https://fixture.invalid'],'read_rules':[]})
         self.e=Engine(self.root);self.store=self.e.store;self.c=Catalog(self.store)
     def tearDown(self):self.e.close();self.temp.cleanup()
+    def metadata_search(self,*args,**kwargs):return self.c.search(*args,include_unanalyzed=True,**kwargs)
 
     def test_bootstrap_is_sqlite_and_offline_idempotent(self):
         with patch('burp_runtime.knowledge_providers.build_opener',side_effect=AssertionError('network')):
             before=self.c.status();Catalog(self.store);after=knowledge.status(self.store)
             self.assertEqual(before,after)
-            self.assertEqual(after['entry_kinds'],{'cve_reference':40,'reasoning_pattern':18})
-            self.assertGreater(after['poc_reference_candidates'],500)
+            self.assertEqual(after['entry_kinds'],{'case_reference':2,'cve_reference':8})
+            self.assertEqual(after['analyzed_cases'],10)
             result=self.e.call('knowledge_search',{'query':'CVE-2025-29927','kind':'cve_reference'})
             self.assertEqual(result['items'][0]['id'],'CVE-2025-29927')
             self.assertNotIn('references',result['items'][0])
@@ -59,19 +60,19 @@ class CatalogCase(unittest.TestCase):
     def test_search_pagination_product_and_literal_fts(self):
         self.c.upsert(case())
         self.c.upsert(case('case:fixture-b'))
-        result=self.c.search(query='fixturealpha',product='Parser_100%',limit=1)
+        result=self.metadata_search(query='fixturealpha',product='Parser_100%',limit=1)
         self.assertEqual(result['total_matches'],2);self.assertEqual(result['next_offset'],1)
-        second=self.c.search(query='fixturealpha',product='Parser_100%',limit=1,offset=1)
+        second=self.metadata_search(query='fixturealpha',product='Parser_100%',limit=1,offset=1)
         self.assertNotEqual(result['items'][0]['id'],second['items'][0]['id']);self.assertIsNone(second['next_offset'])
-        self.assertEqual(self.c.search(query='fixturealpha" ) NOT / *',kind='case_reference')['total_matches'],2)
-        with self.assertRaises(PolicyError):self.c.search(offset=-1)
-        with self.assertRaises(PolicyError):self.c.search(limit=True)
+        self.assertEqual(self.metadata_search(query='fixturealpha" ) NOT / *',kind='case_reference',product='Parser_100%')['total_matches'],2)
+        with self.assertRaises(PolicyError):self.metadata_search(offset=-1)
+        with self.assertRaises(PolicyError):self.metadata_search(limit=True)
 
     def test_literal_fallback_and_product_wildcards(self):
         self.c.upsert(case());self.c.fts=False
-        self.assertEqual(self.c.search('fixturealpha',product='Parser_100%')['total_matches'],1)
-        self.assertEqual(self.c.search('fixturealpha',product='Parser_100X')['total_matches'],0)
-        self.assertEqual(self.c.search('fixturealpha',product="' OR 1=1 --")['total_matches'],0)
+        self.assertEqual(self.metadata_search('fixturealpha',product='Parser_100%')['total_matches'],1)
+        self.assertEqual(self.metadata_search('fixturealpha',product='Parser_100X')['total_matches'],0)
+        self.assertEqual(self.metadata_search('fixturealpha',product="' OR 1=1 --")['total_matches'],0)
 
     def test_references_paged_deduplicated_and_reviews_survive_refresh(self):
         data=case(poc_references=[{'url':'https://github.com/fixture/'+str(i)} for i in range(5)])
@@ -90,7 +91,7 @@ class CatalogCase(unittest.TestCase):
         before=self.c.status()['entries'];data=case(poc_references=[{'url':'file:///tmp/invalid'}])
         with self.assertRaises(PolicyError):self.c.upsert(data)
         self.assertEqual(self.c.status()['entries'],before)
-        self.assertEqual(self.c.search('fixturealpha')['total_matches'],0)
+        self.assertEqual(self.metadata_search('fixturealpha')['total_matches'],0)
         self.assertEqual(self.store.db.execute('SELECT count(*) FROM knowledge_products WHERE entry_id=?',(data['id'],)).fetchone()[0],0)
 
     def test_legacy_project_objects_migrate_once_and_preserve_local_edits(self):
@@ -107,8 +108,8 @@ class CatalogCase(unittest.TestCase):
         self.c.upsert(update,preserve_editorial=True)
         self.assertEqual(self.c.read(ident)['prerequisites'],data['prerequisites'])
         rejected=record_entry(record(ident,'REJECTED'),origin);self.c.upsert(rejected,preserve_editorial=True)
-        self.assertEqual(self.c.search(ident)['total_matches'],0)
-        self.assertEqual(self.c.search(ident,include_rejected=True)['total_matches'],1)
+        self.assertEqual(self.metadata_search(ident)['total_matches'],0)
+        self.assertEqual(self.metadata_search(ident,include_rejected=True)['total_matches'],1)
 
     def test_import_never_promotes_verified_exploit_and_rejects_bad_provenance(self):
         data=case(verified_exploit=True)
@@ -162,13 +163,13 @@ class CatalogCase(unittest.TestCase):
         self.assertNotIn('description',refs[0]);self.assertNotIn('verified_exploit',refs[0])
 
     def test_sync_partial_run_is_audited_and_does_not_erase_old_references(self):
-        ident='CVE-2025-99999';origin={'source_url':provider_url('cve',ident),'body_sha256':'c'*64,'retrieved_at':'2025-01-01'}
+        ident='CVE-2025-99999';origin={'source_url':provider_url('cve',ident),'body_sha256':'c'*64,'retrieved_at':'2025-01-01','cache':'offline'}
         self.c.upsert(case(ident,kind='cve_reference'))
         def fake(store,provider,cve_id,offline=False):
             if provider=='poc_index':raise PolicyError('Fixture provider unavailable')
             return record(cve_id),origin
         with patch('burp_runtime.knowledge_providers.fetch',side_effect=fake):
-            result=sync(self.store,[ident],offline=True)
+            result=sync(self.store,[ident],offline=True,include_poc=True)
         self.assertEqual(result['status'],'partial');self.assertIn('poc_error',result['items'][0]);self.assertFalse(result['pocs_executed'])
         self.assertGreaterEqual(self.c.read(ident)['reference_total'],2)
         self.assertEqual(self.store.db.execute('SELECT status FROM knowledge_sync_runs').fetchone()[0],'partial')
@@ -194,8 +195,8 @@ class CatalogCase(unittest.TestCase):
         self.assertTrue(catalog.search('jQuery')['items'])
 
     def test_bootstrap_corrections_and_no_code_or_private_evidence_in_snapshot(self):
-        self.assertEqual(self.c.read('CVE-2024-10914')['family'],'rce')
-        self.assertEqual(self.c.read('CVE-2019-0227')['family'],'ssrf')
+        for retired in ['CVE-2024-10914','CVE-2019-0227']:
+            self.assertEqual(self.metadata_search(retired)['total_matches'],0)
         snapshot=(Path(__file__).resolve().parents[1]/'knowledge/bootstrap.sql').read_text()
         for forbidden in ['upstream_description','body_json','/Users/','INSERT INTO traffic','INSERT INTO objects','CREATE TRIGGER']:
             self.assertNotIn(forbidden,snapshot)
