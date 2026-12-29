@@ -157,6 +157,20 @@ class ContentCase(unittest.TestCase):
         self.assertFalse(content.case_analysis(self.s,ident)['active'])
         self.assertEqual(self.s.db.execute('SELECT review_status FROM knowledge_references WHERE id=?',(ref,)).fetchone()[0],'rejected')
 
+    def test_snapshot_adds_analysis_to_existing_metadata_and_refreshes_fts(self):
+        ident='CVE-2026-114509'
+        self.s.db.execute('DELETE FROM knowledge_case_analysis WHERE entry_id=?',(ident,))
+        self.c.upsert({'id':ident,'title':'Private metadata title','family':'auth','kind':'cve_reference',
+                      'prerequisites':['Metadata needs source review.'],'proof':['No local proof established.'],
+                      'refutations':['Unverified metadata only.'],'sources':['https://cveawg.mitre.org/api/cve/'+ident],
+                      'license':'Project-authored test metadata'})
+        self.s.db.execute("UPDATE knowledge_meta SET value='previous-revision' WHERE key='bootstrap_revision'")
+        self.s.db.execute("UPDATE knowledge_meta SET value='1' WHERE key='analysis_index_revision'")
+        catalog=Catalog(self.s)
+        self.assertTrue(content.case_analysis(self.s,ident)['active'])
+        self.assertIn(ident,[x['id'] for x in catalog.search('api_token')['items']])
+        self.assertEqual(self.s.db.execute('SELECT title FROM knowledge_entries WHERE id=?',(ident,)).fetchone()[0],'Private metadata title')
+
     def test_traffic_tools_automatically_attach_grounded_cases_without_network(self):
         eid=self.ingest('Next.js protected route /admin',request_headers='X-Middleware-Subrequest: recorded-value\r\n')
         with patch.object(socket,'create_connection',side_effect=AssertionError('network')):

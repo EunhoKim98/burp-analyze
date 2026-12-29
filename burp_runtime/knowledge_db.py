@@ -116,13 +116,13 @@ class Catalog:
                 self.db.execute('INSERT OR REPLACE INTO knowledge_meta VALUES(?,?)',('legacy_migrated_at',legacy))
 
         indexed=self.db.execute("SELECT value FROM knowledge_meta WHERE key='analysis_index_revision'").fetchone()
-        if not indexed or indexed[0]!='1':
+        if not indexed or indexed[0]!=BOOTSTRAP_REVISION:
             with self.store.transaction():
                 for row in self.db.execute('SELECT e.id,e.data,a.data AS analysis FROM knowledge_entries e JOIN knowledge_case_analysis a ON a.entry_id=e.id').fetchall():
                     entry=json.loads(row['data']);analysis=json.loads(row['analysis'])
                     text=dump({key:entry[key] for key in ['id','family','title','affected'] if key in entry})+' '+dump({key:analysis[key] for key in ['mechanism','prerequisites','proof','refutations','match_rules']})
                     self.db.execute('UPDATE knowledge_entries SET search_text=? WHERE id=?',(text,row['id']))
-                self.db.execute("INSERT OR REPLACE INTO knowledge_meta VALUES('analysis_index_revision','1')")
+                self.db.execute("INSERT OR REPLACE INTO knowledge_meta VALUES('analysis_index_revision',?)",(BOOTSTRAP_REVISION,))
 
     def upsert(self,entry,source='manual',preserve_editorial=False):
         entry=dict(entry);entry.setdefault('kind','case_reference');entry.setdefault('review_status','unreviewed');entry.setdefault('publication_state','PUBLISHED');entry['verified_exploit']=False
