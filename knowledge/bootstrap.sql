@@ -1,3 +1,5 @@
+-- Consolidated corpus: 110 analyzed cases, 221 references and 191 pinned source documents.
+-- X discovery URLs are stored in knowledge_references.provenance; no separate catalog is needed.
 -- Source-reviewed investigation cases only; no remediation, PoC code or target evidence.
 -- Source bodies remain private. Public provenance includes pinned commits, paths and hashes.
 -- Review status describes static content assessment, not exploit execution.

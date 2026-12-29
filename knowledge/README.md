@@ -2,24 +2,11 @@
 
 The default corpus is **110 analyzed cases (108 CVEs and 2 reusable cases), 221 selected references and 191 pinned source documents**. Original source was inspected as text; no PoC was executed. The public SQL snapshot stores the analysis and source provenance, with source bodies excluded.
 
-The [X collection manifest](collections/x-public-poc-20261229.json) lists **100 newly analyzed cases from 100 distinct repository revisions**, discovered through public posts viewed in signed-in Chrome. The 100 selected post URLs were checked against the browser discovery records. Discovery considered 579 visible search posts; this is a bounded sample, not an exhaustive X index. No account cookies or private posts were exported. X is discovery provenance; the pinned source text supports the case analysis. Each selected PoC reference retains its X post in SQLite `knowledge_references.provenance` under `x_public_discovery`.
+All **110 cases**, including the **100 X-discovered cases from distinct repository revisions**, are stored in [bootstrap.sql](bootstrap.sql). This single bundled snapshot contains case analysis, selected references, pinned documents and hashes. X discovery URLs are retained in `knowledge_references.provenance` under `x_public_discovery`; no separate catalog file is required. The 100 selected post URLs were checked against the signed-in Chrome discovery records.
 
 The collection covers authorization chains, file boundaries, SQL injection, unsafe deserialization, generated code, template processing, browser parsing and protocol-state disagreements. Duplicate reposts, shared chain aliases, unavailable repositories, unrelated code and references outside the investigation scope were not counted. Conditions distinguish a successful request from persistence, interpretation and impact. Uncertain source attribution, narrow lab configurations and missing response-visible proof remain explicit limitations. These are static source assessments, not independently reproduced exploits or target findings.
 
-The original ten cases remain available:
-
-| Case | Mechanism / boundary to investigate |
-| --- | --- |
-| CVE-2023-34362 | Transaction-parser disagreement → session variables → recipient SQL |
-| CVE-2021-41773 | Client-preserved path encoding → Apache alias normalization |
-| CVE-2020-11022 | HTML prefilter rewriting → changed browser parsing context |
-| CVE-2024-43788 | Named DOM element → automatic asset base → resource consumer |
-| CVE-2025-29927 | Untrusted internal-subrequest metadata → skipped authorization middleware |
-| CVE-2024-34351 | Server Action relative redirect → request authority → server fetch |
-| CVE-2024-22243 | URL parser disagreement → host trust decision → redirect/HTTP consumer |
-| CVE-2024-4040 | Template include in a file-existence command → filesystem boundary |
-| case:xml-external-entity | XML entity resolution → response-visible model content |
-| case:yaml-unrestricted-types | Unrestricted YAML type construction → constructor side effects |
+See the [complete 110-case list in the main README](../README.md#knowledge-case-list), including products, investigation families, pinned source links and X discovery posts.
 
 Each case stores a concise **mechanism**, **prerequisites**, **proof requirements**, **refutations**, **technical match rules**, **source evidence** and **limitations**. No remediation, upgrade instructions, popularity metrics, repository activity or repeated generic vulnerability text is included in the analyzed case view.
 

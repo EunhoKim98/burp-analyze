@@ -1,6 +1,7 @@
 """Source-grounded knowledge and automatic local retrieval integration checks."""
 import base64
 import json
+import re
 import socket
 import tempfile
 import unittest
@@ -112,22 +113,45 @@ class ContentCase(unittest.TestCase):
         self.assertFalse(result['content_available']);self.assertRegex(result['document']['commit_sha'],'^[0-9a-f]{40}$')
         self.assertRegex(result['document']['body_sha256'],'^[0-9a-f]{64}$')
 
-    def test_x_collection_has_distinct_pinned_cases_and_discovery_provenance(self):
-        manifest=json.loads((Path(__file__).resolve().parents[1]/'knowledge/collections/x-public-poc-20261229.json').read_text())
-        self.assertEqual(manifest['selected_cases'],100)
-        self.assertEqual(len({c['entry_id'] for c in manifest['cases']}),100)
-        self.assertEqual(len({(c['repository'].lower(),c['commit_sha']) for c in manifest['cases']}),100)
-        self.assertFalse(manifest['pocs_executed']);self.assertEqual(manifest['target_requests'],0)
+    def test_bootstrap_has_all_x_cases_and_pinned_discovery_provenance(self):
+        cases={}
+        for ref in self.s.db.execute('SELECT entry_id,provenance FROM knowledge_references'):
+            origins=[p['source_url'] for p in json.loads(ref['provenance']) if p.get('provider')=='x_public_discovery']
+            if origins:cases.setdefault(ref['entry_id'],set()).update(origins)
+        self.assertEqual(len(cases),100)
         self.assertEqual(self.s.db.execute('SELECT count(*) FROM knowledge_documents WHERE body_text IS NOT NULL').fetchone()[0],0)
-        for case in manifest['cases']:
-            analysis=content.case_analysis(self.s,case['entry_id'])
+        revisions=set()
+        for ident,origins in cases.items():
+            for url in origins:self.assertRegex(url,r'^https://x\.com/[^/]+/status/\d+$')
+            analysis=content.case_analysis(self.s,ident)
             self.assertTrue(analysis['active']);self.assertFalse(analysis['verified_exploit'])
-            self.assertEqual(analysis['analysis_sha256'],case['analysis_sha256'])
-            refs=self.c.read(case['entry_id'])['references']
-            self.assertTrue(any(p['provider']=='x_public_discovery' and p['source_url']==case['discovered_at'] for ref in refs for p in ref['provenance']))
-            for document in case['documents']:
-                saved=self.s.db.execute('SELECT body_sha256,line_count FROM knowledge_documents WHERE entry_id=? AND commit_sha=? AND path=?',(case['entry_id'],case['commit_sha'],document['path'])).fetchone()
-                self.assertEqual(tuple(saved),(document['body_sha256'],document['lines']))
+            stored=self.s.db.execute('SELECT data,content_sha256 FROM knowledge_case_analysis WHERE entry_id=?',(ident,)).fetchone()
+            self.assertEqual(digest(stored['data'].encode()),stored['content_sha256'])
+            documents={r['id']:r for r in self.s.db.execute('SELECT * FROM knowledge_documents WHERE entry_id=?',(ident,))}
+            case_revisions={(r['repository'].lower(),r['commit_sha']) for r in documents.values()}
+            self.assertEqual(len(case_revisions),1);revisions.update(case_revisions)
+            for anchor in analysis['source_evidence']:
+                doc=documents[anchor['document_id']]
+                self.assertEqual(anchor['body_sha256'],doc['body_sha256'])
+                self.assertRegex(doc['commit_sha'],r'^[0-9a-f]{40}$')
+                self.assertRegex(anchor['span_sha256'],r'^[0-9a-f]{64}$')
+                self.assertLessEqual(1,anchor['start_line'])
+                self.assertLessEqual(anchor['start_line'],anchor['end_line'])
+                self.assertLessEqual(anchor['end_line'],doc['line_count'])
+        self.assertEqual(len(revisions),100)
+
+    def test_readme_lists_every_bundled_case_and_its_discovery_links(self):
+        root=Path(__file__).resolve().parents[1];readme=(root/'README.md').read_text()
+        listed=re.findall(r'^\| `(CVE-\d{4}-\d+|case:[\w.:-]+)` \|',readme,re.M)
+        ids={r[0] for r in self.s.db.execute('SELECT entry_id FROM knowledge_case_analysis')}
+        self.assertEqual(len(listed),110);self.assertEqual(set(listed),ids)
+        for ref in self.s.db.execute('SELECT entry_id,provenance FROM knowledge_references'):
+            origins=[p['source_url'] for p in json.loads(ref['provenance']) if p.get('provider')=='x_public_discovery']
+            if origins:
+                line=next(line for line in readme.splitlines() if line.startswith('| `'+ref['entry_id']+'` |'))
+                for url in origins:self.assertIn('[X]('+url+')',line)
+        self.assertIn('[knowledge/bootstrap.sql](knowledge/bootstrap.sql)',readme)
+        self.assertFalse((root/'knowledge/collections').exists())
 
     def test_new_cases_reach_traffic_and_javascript_tools_without_network(self):
         ident='CVE-2026-114509'
