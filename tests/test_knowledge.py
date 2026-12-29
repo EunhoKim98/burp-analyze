@@ -49,8 +49,8 @@ class CatalogCase(unittest.TestCase):
         with patch('burp_runtime.knowledge_providers.build_opener',side_effect=AssertionError('network')):
             before=self.c.status();Catalog(self.store);after=knowledge.status(self.store)
             self.assertEqual(before,after)
-            self.assertEqual(after['entry_kinds'],{'case_reference':2,'cve_reference':8})
-            self.assertEqual(after['analyzed_cases'],10)
+            self.assertEqual(after['entry_kinds'],{'case_reference':2,'cve_reference':108})
+            self.assertEqual(after['analyzed_cases'],110)
             result=self.e.call('knowledge_search',{'query':'CVE-2025-29927','kind':'cve_reference'})
             self.assertEqual(result['items'][0]['id'],'CVE-2025-29927')
             self.assertNotIn('references',result['items'][0])

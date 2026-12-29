@@ -1,6 +1,12 @@
 # Source-analyzed investigation cases
 
-The default corpus is **10 analyzed cases (8 CVEs and 2 reusable cases), 21 selected references and 18 pinned source documents**. It replaces the bulk repository index as the investigation default. Original source was inspected as text; no PoC was executed. The public SQL snapshot stores the analysis and source provenance, with source bodies excluded.
+The default corpus is **110 analyzed cases (108 CVEs and 2 reusable cases), 221 selected references and 191 pinned source documents**. Original source was inspected as text; no PoC was executed. The public SQL snapshot stores the analysis and source provenance, with source bodies excluded.
+
+The [X collection manifest](collections/x-public-poc-20261229.json) lists **100 newly analyzed cases from 100 distinct repository revisions**, discovered through public posts viewed in signed-in Chrome. The 100 selected post URLs were checked against the browser discovery records. Discovery considered 579 visible search posts; this is a bounded sample, not an exhaustive X index. No account cookies or private posts were exported. X is discovery provenance; the pinned source text supports the case analysis. Each selected PoC reference retains its X post in SQLite `knowledge_references.provenance` under `x_public_discovery`.
+
+The collection covers authorization chains, file boundaries, SQL injection, unsafe deserialization, generated code, template processing, browser parsing and protocol-state disagreements. Duplicate reposts, shared chain aliases, unavailable repositories, unrelated code and references outside the investigation scope were not counted. Conditions distinguish a successful request from persistence, interpretation and impact. Uncertain source attribution, narrow lab configurations and missing response-visible proof remain explicit limitations. These are static source assessments, not independently reproduced exploits or target findings.
+
+The original ten cases remain available:
 
 | Case | Mechanism / boundary to investigate |
 | --- | --- |

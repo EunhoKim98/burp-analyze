@@ -4,7 +4,7 @@
 
 A local skill and execution runtime for **Codex and Claude Code**. The agent reasons over captured evidence, follows related APIs and code paths, looks for counterexamples, and plans bounded validation. No separate model API key is required.
 
-[**Version 2.5.0**](https://github.com/EunhoKim98/burp-analyze/releases/tag/v2.5.0) · [Changelog](CHANGELOG.md) · Python 3.12+ · Node.js/npm · Fixed target proxy: **`127.0.0.1:8888`**
+[**Version 2.6.0**](CHANGELOG.md#260--2026-12-29) · [Changelog](CHANGELOG.md) · Python 3.12+ · Node.js/npm · Fixed target proxy: **`127.0.0.1:8888`**
 
 ## How it works
 
@@ -318,7 +318,7 @@ Register the command and its absolute arguments in your client's MCP configurati
 
 ### Source-analyzed knowledge
 
-Knowledge is stored in each private project's **`evidence.sqlite`**. The default corpus contains **10 source-analyzed cases: 8 CVEs and 2 reusable XML/YAML cases**, with 21 selected references and 18 pinned source documents. The public snapshot contains analysis and provenance; original source bodies are fetched only into a private project cache.
+Knowledge is stored in each private project's **`evidence.sqlite`**. The default corpus contains **110 source-analyzed cases: 108 CVEs and 2 reusable XML/YAML cases**, with 221 selected references and 191 pinned source documents. This includes **100 new cases discovered through public X posts**, each tied to a distinct repository revision. The [collection manifest](knowledge/collections/x-public-poc-20261229.json) records the post, code revision, selected files and hashes. The public snapshot contains analysis and provenance; original source bodies remain private/cache-only.
 
 ```mermaid
 flowchart LR

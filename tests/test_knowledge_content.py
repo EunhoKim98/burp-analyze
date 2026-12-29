@@ -112,6 +112,51 @@ class ContentCase(unittest.TestCase):
         self.assertFalse(result['content_available']);self.assertRegex(result['document']['commit_sha'],'^[0-9a-f]{40}$')
         self.assertRegex(result['document']['body_sha256'],'^[0-9a-f]{64}$')
 
+    def test_x_collection_has_distinct_pinned_cases_and_discovery_provenance(self):
+        manifest=json.loads((Path(__file__).resolve().parents[1]/'knowledge/collections/x-public-poc-20261229.json').read_text())
+        self.assertEqual(manifest['selected_cases'],100)
+        self.assertEqual(len({c['entry_id'] for c in manifest['cases']}),100)
+        self.assertEqual(len({(c['repository'].lower(),c['commit_sha']) for c in manifest['cases']}),100)
+        self.assertFalse(manifest['pocs_executed']);self.assertEqual(manifest['target_requests'],0)
+        self.assertEqual(self.s.db.execute('SELECT count(*) FROM knowledge_documents WHERE body_text IS NOT NULL').fetchone()[0],0)
+        for case in manifest['cases']:
+            analysis=content.case_analysis(self.s,case['entry_id'])
+            self.assertTrue(analysis['active']);self.assertFalse(analysis['verified_exploit'])
+            self.assertEqual(analysis['analysis_sha256'],case['analysis_sha256'])
+            refs=self.c.read(case['entry_id'])['references']
+            self.assertTrue(any(p['provider']=='x_public_discovery' and p['source_url']==case['discovered_at'] for ref in refs for p in ref['provenance']))
+            for document in case['documents']:
+                saved=self.s.db.execute('SELECT body_sha256,line_count FROM knowledge_documents WHERE entry_id=? AND commit_sha=? AND path=?',(case['entry_id'],case['commit_sha'],document['path'])).fetchone()
+                self.assertEqual(tuple(saved),(document['body_sha256'],document['lines']))
+
+    def test_new_cases_reach_traffic_and_javascript_tools_without_network(self):
+        ident='CVE-2026-114509'
+        eid=self.ingest('const guard="Laravel TokenGuard"; const credential="api_token"; fetch("/api/status");',typ='text/javascript')
+        with patch.object(socket,'create_connection',side_effect=AssertionError('network')):
+            traffic=self.e.call('evidence_read',{'evidence_id':eid})
+            bundle=self.e.call('bundle_analyze',{})
+            page=self.e.call('bundle_search',{'analysis_id':bundle['id'],'kind':'asset'})
+            read=self.e.call('bundle_read',{'analysis_id':bundle['id'],'source_id':page['items'][0]['source_id']})
+        for hints in [traffic['knowledge'],bundle['knowledge'],page['knowledge'],read['knowledge']]:
+            item=next(x for x in hints['items'] if x['entry_id']==ident)
+            self.assertEqual(item['match_status'],'reference_lead');self.assertFalse(item['verified_exploit'])
+            self.assertTrue(item['prerequisites']);self.assertTrue(item['refutations'])
+        self.assertEqual(self.s.db.execute('SELECT count(*) FROM attempts').fetchone()[0],0)
+        for text in ['Laravel application status', 'api_token credential form', 'Laravel Keras from_config']:
+            hints=content.match_text(self.s,text,'negative-control')
+            self.assertNotIn(ident,[x['entry_id'] for x in hints['items']])
+
+    def test_x_snapshot_reimport_preserves_private_edit_and_rejected_source(self):
+        ident='CVE-2026-114509'
+        self.s.db.execute('UPDATE knowledge_entries SET title=? WHERE id=?',('Private assessment title',ident))
+        ref=self.s.db.execute("SELECT id FROM knowledge_references WHERE entry_id=? AND relation='poc_reference'",(ident,)).fetchone()[0]
+        self.c.review_reference(ref,'rejected','Private review found a missing condition.')
+        self.s.db.execute("UPDATE knowledge_meta SET value='previous-content-revision' WHERE key='bootstrap_revision'")
+        Catalog(self.s)
+        self.assertEqual(self.s.db.execute('SELECT title FROM knowledge_entries WHERE id=?',(ident,)).fetchone()[0],'Private assessment title')
+        self.assertFalse(content.case_analysis(self.s,ident)['active'])
+        self.assertEqual(self.s.db.execute('SELECT review_status FROM knowledge_references WHERE id=?',(ref,)).fetchone()[0],'rejected')
+
     def test_traffic_tools_automatically_attach_grounded_cases_without_network(self):
         eid=self.ingest('Next.js protected route /admin',request_headers='X-Middleware-Subrequest: recorded-value\r\n')
         with patch.object(socket,'create_connection',side_effect=AssertionError('network')):

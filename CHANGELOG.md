@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.6.0 — 2026-12-29
+
+- Add 100 source-reviewed investigation cases discovered through public X posts, with distinct repository revisions and checked post provenance.
+- Expand the default SQLite corpus to 110 analyzed cases, 221 selected references and 191 pinned source documents. Preserve existing private edits when importing the new snapshot.
+- Record source-specific mechanisms, prerequisites, proof requirements, refutations and technical matching rules for automatic Burp and JavaScript reference retrieval.
+- Publish a collection manifest with immutable source paths and hashes. Keep original source bodies private; exclude remediation, popularity metrics and repository promotions from case analysis.
+- No PoC execution or target requests were performed for this collection. Target validation retains the fixed `127.0.0.1:8888` proxy.
+
 ## [2.5.0](https://github.com/EunhoKim98/burp-analyze/releases/tag/v2.5.0) — 2026-12-29
 
 - Store source-analyzed vulnerability mechanisms, prerequisites, proof requirements, refutations and immutable source locations in project-local SQLite.

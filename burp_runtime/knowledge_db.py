@@ -10,7 +10,7 @@ from .store import digest,dump,now
 from .knowledge_content import CONTENT_SCHEMA
 
 ROOT=Path(__file__).resolve().parents[1]
-BOOTSTRAP_REVISION='2026-12-29-content-v2'
+BOOTSTRAP_REVISION='2026-12-29-x-public-100'
 REVIEW_STATES={'unreviewed','metadata_reviewed','content_reviewed','rejected'}
 SCHEMA='''
 CREATE TABLE IF NOT EXISTS knowledge_meta(key TEXT PRIMARY KEY,value TEXT NOT NULL);
