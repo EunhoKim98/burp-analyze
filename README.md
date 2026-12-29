@@ -95,7 +95,7 @@ In Claude Code, ask the agent to use the `burp-analyze` skill with the capture p
 
 ### 2. Create an execution project
 
-Copy `examples/project.example.json` to a location outside the checkout and set the authorized scope. Use `read_rules` only for endpoints whose read-only behavior is understood.
+Create a configuration file outside the checkout using the JSON below, and set your authorized scope. Use `read_rules` only for endpoints whose read-only behavior is understood.
 
 ```json
 {
@@ -328,8 +328,6 @@ burp-analyze/
 ├── browser/                 Optional Obscura collection adapter
 ├── hooks/                   Runtime launcher, parsers, installers
 ├── knowledge/               Reasoning patterns and CVE references
-├── examples/                Synthetic configuration and offline demo
-├── benchmarks/              Offline parser and evidence-reader comparisons
 └── tests/                   Synthetic regression tests
 ```
 
@@ -340,13 +338,5 @@ python3 -m unittest discover -s tests -v
 ```
 
 Tests use synthetic traffic, mock transport, and sandboxed Obscura where installed. Tests that require the optional browser are skipped when unavailable. CI runs the portable test path. These checks do not measure real-target vulnerability detection rates or false-positive rates.
-
-Try the offline synthetic workflow with a new output directory:
-
-```sh
-python3 examples/offline_demo.py --output /absolute/new-demo
-```
-
-`benchmarks/compare.py` measures parsing time, peak RSS, and evidence retention with networking disabled. `benchmarks/reader.py` supports controlled evidence views for independent model comparisons. Meaningful reasoning comparisons require separate model contexts, matched inputs/budgets, and reviewed ground truth.
 
 See [SECURITY.md](SECURITY.md) for evidence handling and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for upstream components.

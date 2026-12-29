@@ -37,7 +37,7 @@ Every final candidate needs **initial evidence → additional JS/history evidenc
 
 Reuse an existing project.json and evidence DB. Otherwise obtain the actual input path and authorized scope. Use budgets, permitted functions, and account information already supplied in the session; do not ask for repeated approvals.
 
-Use `examples/project.example.json` for scope and exact read-endpoint rules. Empty `read_rules` permits offline investigation. Each rule needs an observation/specification establishing its read-only function; HTTP method alone does not establish safety.
+Create an external project configuration using the configuration block in `README.md` for scope and exact read-endpoint rules. Empty `read_rules` permits offline investigation. Each rule needs an observation/specification establishing its read-only function; HTTP method alone does not establish safety.
 
 ```sh
 python3 hooks/runtime.py init --project /absolute/project --config /absolute/config.json
